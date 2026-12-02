@@ -37,7 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     init(preferences:AppSettings = .shared,supportDirectory:URL = AppSettings.supportDirectory) {
         self.preferences = preferences;self.supportDirectory = supportDirectory
-        closedStore = ClosedScreenshotStore(fileURL:supportDirectory.appendingPathComponent("Last closed screenshot.velinshot"))
+        // The per-user temporary folder, not Application Support, so nothing lingers when history is off.
+        let closedDirectory = supportDirectory == AppSettings.supportDirectory
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("Velinshot",isDirectory:true) : supportDirectory
+        closedStore = ClosedScreenshotStore(fileURL:closedDirectory.appendingPathComponent("Last closed screenshot.velinshot"))
         super.init()
     }
     /// Home opens at launch unless the setting is off, files were opened with the app, or the demo runs.

@@ -322,8 +322,13 @@ public struct ClosedScreenshotStore {
         var data = Self.magic
         data.append(Self.bytes(UInt32(description.count))); data.append(Self.bytes(UInt32(png.count)))
         data.append(description); data.append(png)
-        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
         try data.write(to: fileURL, options: .atomic)
+        // Owner-only and never backed up: this file exists only to reopen within one session.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        var url = fileURL; var values = URLResourceValues(); values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
     }
 
     /// Nil when nothing was closed. A damaged file throws so the caller can discard it.
