@@ -49,7 +49,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     var state: EditState { didSet { setAccessibilityValue("\(state.annotations.count) annotations");requestRender() } }
     var backgroundImage: CGImage? { didSet { requestRender() } }
     var tool: EditorTool = .select { didSet { if oldValue != tool { finishPointerGesture() };clearSelection(); window?.invalidateCursorRects(for: self) } }
-    var annotationColor = RGBA(hex: "#F05A6E")
+    var annotationColor = MarkupStyle.defaultColor
     var lineWidth: Double = 6
     var fontSize: Double = 36
     var onCommit: ((EditState, EditState) -> Void)?
@@ -183,11 +183,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             drawSelection(rect)
         }
         if let cropDraft { drawSelection(viewRect(cropDraft)) }
+        // Editor chrome only: the shared renderer never draws this box, so it can't reach copies or saves.
+        if let textField { drawSelection(textField.frame.insetBy(dx:-4,dy:-4),handles:false) }
     }
-    private func drawSelection(_ rect: CGRect) {
+    private func drawSelection(_ rect: CGRect,handles:Bool = true) {
         Brand.iris.setStroke()
         let path = NSBezierPath(rect: rect); path.lineWidth = 1.5
         path.setLineDash([5,3],count:2,phase:0); path.stroke()
+        guard handles else { return }
         for point in [rect.origin,CGPoint(x:rect.maxX,y:rect.minY),CGPoint(x:rect.minX,y:rect.maxY),CGPoint(x:rect.maxX,y:rect.maxY)] {
             NSColor.white.setFill(); let handle = NSBezierPath(ovalIn: CGRect(x:point.x-3,y:point.y-3,width:6,height:6));handle.fill();Brand.iris.setStroke();handle.stroke()
         }
@@ -195,8 +198,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func annotationBounds(_ annotation: Annotation) -> CGRect {
         guard let first = annotation.points.first else { return .zero }
         if annotation.kind == .text {
-            let size = (annotation.text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: annotation.fontSize,weight:.semibold)])
-            return CGRect(origin: first, size: size)
+            return CGRect(origin: first, size: MarkupStyle.textSize(annotation.text,fontSize:annotation.fontSize))
         }
         if annotation.kind == .number { return CGRect(x:first.x-annotation.fontSize/2,y:first.y-annotation.fontSize/2,width:annotation.fontSize,height:annotation.fontSize) }
         let xs = annotation.points.map(\.x), ys = annotation.points.map(\.y)
@@ -322,9 +324,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field.font = .systemFont(ofSize:16,weight:.semibold)
         field.placeholderString = "Type, then press Return"
         field.delegate = self
-        field.isBezeled = true; field.bezelStyle = .roundedBezel
+        field.isBezeled = false; field.focusRingType = .none; field.drawsBackground = true
+        field.backgroundColor = NSColor.textBackgroundColor.withAlphaComponent(0.9)
         if let annotationIndex { field.stringValue = state.annotations[annotationIndex].text }
-        addSubview(field); textField = field; window?.makeFirstResponder(field)
+        addSubview(field); textField = field; window?.makeFirstResponder(field); needsDisplay = true
     }
     func finishText(cancel: Bool = false) {
         guard let field = textField else { return }

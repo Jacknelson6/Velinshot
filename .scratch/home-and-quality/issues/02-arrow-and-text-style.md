@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Shared renderer draws the new arrow and text; preview and export identical
-- [ ] Default annotation colour is red; outline always white
-- [ ] Dashed text box is Editor chrome only
-- [ ] Windows renderer updated to match; parity tests pass
-- [ ] Core tests: filled shape coverage, white outline pixels, shadow pixels, colour changes fill only, no dashed box in rendered output
-- [ ] scripts/check.sh passes
+- [x] Shared renderer draws the new arrow and text; preview and export identical
+- [x] Default annotation colour is red; outline always white
+- [x] Dashed text box is Editor chrome only (editing box not checked by eye; no GUI run)
+- [ ] Windows renderer updated to match; parity tests pass (C# mirrored and macOS ParityTests golden pass, but the C# build and Velinshot.Checks were not run: no .NET here)
+- [x] Core tests: filled shape coverage, white outline pixels, shadow pixels, colour changes fill only, no dashed box in rendered output
+- [x] scripts/check.sh passes (fallback-check.sh all, SwiftPM broken locally)

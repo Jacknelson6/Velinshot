@@ -175,6 +175,7 @@ enum EditorChromeChecks {
             try check(window.onKey?(event) == false && editor.canvas.tool == selected,"typing \(letter.uppercased()) does not invoke an editor shortcut")
         }
         window.makeFirstResponder(editor.canvas)
+        try check(editor.canvas.annotationColor == MarkupStyle.defaultColor,"new arrows and text start red")
         return count
     }
 }

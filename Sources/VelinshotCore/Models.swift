@@ -55,7 +55,7 @@ public struct Annotation: Identifiable, Codable, Equatable, Sendable {
     public var fontSize: Double
 
     public init(id: UUID = UUID(), kind: AnnotationKind, points: [CGPoint],
-                color: RGBA = RGBA(hex: "6757DA"), lineWidth: Double = 5,
+                color: RGBA = MarkupStyle.defaultColor, lineWidth: Double = 5,
                 text: String = "", fontSize: Double = 28) {
         self.id = id
         self.kind = kind

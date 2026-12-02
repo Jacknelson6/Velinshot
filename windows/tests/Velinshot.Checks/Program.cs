@@ -160,6 +160,8 @@ internal static class Checks
         yield return ("markup: blur softens only inside its rectangle", BlurStaysInside);
         yield return ("markup: marks draw on the mat outside the screenshot", MarkupOnMat);
         yield return ("markup: arrows, text and numbers render", ShapesRender);
+        yield return ("markup: arrow polygon matches the macOS golden", ArrowPolygonGolden);
+        yield return ("markup: arrow and text are filled, outlined white and shadowed", BoldMarkup);
         yield return ("watermark: placed in export pixels and rejected when too small", Watermark);
         yield return ("preview: proxy preview matches the export geometry", PreviewParity);
         yield return ("io: PNG and JPEG round trips", EncodeRoundTrips);
@@ -342,6 +344,57 @@ internal static class Checks
         state.Annotations.Add(new Annotation(AnnotationKind.Rectangle, new[] { new Point(-25, -25), new Point(-5, -5) }, Rgba.FromHex("FF0000"), 4));
         var output = CanvasRenderer.Render(source, state);
         Assert.Equal(new Px(255, 0, 0, 255), Images.At(output, 5, 15), "stroke on the mat");
+    }
+
+    /// <summary>The same numbers as ParityTests.testArrowPolygonMatchesWindowsGolden on macOS.</summary>
+    private static void ArrowPolygonGolden()
+    {
+        var points = MarkupStyle.ArrowPolygon(new Point(0, 0), new Point(100, 0), 10);
+        Assert.Equal(14, points.Count, "polygon point count");
+        var expected = new[] { new Point(0, 3), new Point(55, 8), new Point(55, 20), new Point(100, 0), new Point(55, -20), new Point(55, -8), new Point(0, -3) };
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Assert.Near(expected[i].X, points[i].X, 1e-9, $"point {i} x");
+            Assert.Near(expected[i].Y, points[i].Y, 1e-9, $"point {i} y");
+        }
+        Assert.Near(-3, points[10].X, 1e-9, "tail cap reaches behind the start");
+        var shortArrow = MarkupStyle.ArrowPolygon(new Point(0, 0), new Point(20, 0), 10);
+        Assert.Near(8, shortArrow[1].X, 1e-9, "short arrows shrink the head");
+        Assert.Near(6, MarkupStyle.ArrowOutline(10), 1e-9, "arrow outline");
+        Assert.Near(3.2, MarkupStyle.TextOutline(40), 1e-9, "text outline");
+        Assert.Equal(0, MarkupStyle.ArrowPolygon(new Point(5, 5), new Point(5, 5), 10).Count, "zero-length arrow");
+    }
+
+    private static void BoldMarkup()
+    {
+        var gray = new Px(128, 128, 128, 255);
+        var source = Images.Solid(200, 120, gray);
+        var state = Plain();
+        state.Annotations.Add(new Annotation(AnnotationKind.Arrow, new[] { new Point(20, 60), new Point(180, 60) }, null, 6));
+        var output = CanvasRenderer.Render(source, state);
+        var fill = Images.At(output, 100, 60);
+        Assert.True(fill.R > 240 && fill.G < 80 && fill.B < 80, $"default red arrow fill: {fill}");
+        var tail = Images.At(output, 16, 60);
+        Assert.True(tail.R > 235 && tail.G > 235 && tail.B > 235, $"white outline behind the tail: {tail}");
+        var head = Images.At(output, 156, 51);
+        Assert.True(head.R > 240 && head.G < 80, $"solid head wider than the shaft: {head}");
+        Images.Save(output, "bold-arrow.png");
+        var white = Images.Solid(200, 120, White);
+        var shadowed = CanvasRenderer.Render(white, state);
+        int top = 60;
+        while (top > 0 && Images.At(shadowed, 100, top).G < 200) top--;
+        var half = 60 - top;
+        var above = Images.At(shadowed, 100, 60 - half - 7);
+        var below = Images.At(shadowed, 100, 60 + half + 7);
+        Assert.True(below.G < 245 && below.G < above.G, $"shadow falls below the arrow: above {above}, below {below}");
+
+        var text = Plain();
+        text.Annotations.Add(new Annotation(AnnotationKind.Text, new[] { new Point(20, 30) }, Rgba.FromHex("0000FF"), 5, "Text goes here", 40));
+        var rendered = CanvasRenderer.Render(Images.Solid(420, 120, gray), text);
+        Images.Save(rendered, "bold-text.png");
+        Assert.True(Images.InkBounds(rendered, p => p.B > 240 && p.R < 40) is not null, "text fill takes the chosen colour");
+        Assert.True(Images.InkBounds(rendered, p => p.R > 240 && p.G > 240 && p.B > 240) is not null, "text has a white outline");
+        Assert.True(Images.InkBounds(rendered, p => p.R < 110 && p.R == p.B) is not null, "text casts a shadow");
     }
 
     private static void ShapesRender()
