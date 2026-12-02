@@ -19,6 +19,39 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 3)
     }
 
+    func testHistoryKeepsSourceScaleSoReopenedCopiesKeepTrueSize() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HistoryStore(directory: directory)
+        let image = makeImage(width: 40, height: 20) { _, _ in (10, 20, 30, 255) }
+        let retina = try store.save(image: image, state: plainState(), scale: 2)
+        let plain = try store.save(image: image, state: plainState())
+        let stored = try store.entries()
+        XCTAssertEqual(stored.first(where: { $0.id == retina.id })?.pointScale, 2)
+        XCTAssertEqual(stored.first(where: { $0.id == plain.id })?.pointScale, 1)
+        let legacy = HistoryEntry(id: UUID(), createdAt: Date(), imageFile: "a.png", stateFile: "a.state.json", width: 4, height: 4)
+        let decoded = try JSONDecoder().decode(HistoryEntry.self, from: JSONEncoder().encode(legacy))
+        XCTAssertEqual(decoded.pointScale, 1)
+        try store.update(retina, state: plainState())
+        XCTAssertEqual(try store.entries().first(where: { $0.id == retina.id })?.pointScale, 2)
+    }
+
+    func testHistoryDeleteRemovesOnlyThatWholeEntry() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HistoryStore(directory: directory)
+        let image = makeImage(width: 20, height: 20) { _, _ in (0, 0, 255, 255) }
+        let kept = try store.save(image: image, state: plainState())
+        let removed = try store.save(image: image, state: plainState())
+        try store.delete(removed)
+        XCTAssertEqual(try store.entries(), [kept])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 3)
+        XCTAssertNoThrow(try store.delete(removed))
+        let forged = HistoryEntry(id: kept.id, createdAt: kept.createdAt, imageFile: "../outside.png", stateFile: kept.stateFile, width: 20, height: 20)
+        XCTAssertThrowsError(try store.delete(forged))
+        XCTAssertEqual(try store.entries(), [kept])
+    }
+
     func testHistoryEvictsOldestWholeEntriesAtCountCap() throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

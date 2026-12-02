@@ -100,7 +100,8 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
         add(check("Hide Velinshot windows while capturing",value:preferences.hideDuringCapture){preferences.hideDuringCapture = $0})
         add(check("Hide Dock icon when the last window closes",value:preferences.hideDockWhenClosed){preferences.hideDockWhenClosed = $0})
         add(check("Play a sound after copying or saving",value:preferences.sound){preferences.sound = $0})
-        add(check("Show welcome window when opening the app",value:preferences.showWelcome){preferences.showWelcome = $0})
+        let showHome = check("Show Home at launch",value:preferences.showHomeAtLaunch){preferences.showHomeAtLaunch = $0}
+        showHome.identifier = .init("settings.show-home");add(showHome)
         loginButton = check("Launch at login",value:SMAppService.mainApp.status == .enabled) { [weak self] enabled in
             Task { @MainActor in
                 do {
@@ -125,9 +126,12 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
         quality.identifier = .init("settings.jpeg-quality");quality.setAccessibilityLabel("JPEG quality");quality.isEnabled = preferences.jpegByDefault
         let jpeg = check("Compress to JPEG by default",value:preferences.jpegByDefault){preferences.jpegByDefault = $0;quality.isEnabled = $0}
         jpeg.identifier = .init("settings.jpeg-default");add(jpeg);add(row("JPEG quality",control:quality))
-        add(check("Keep editable screenshot history on this Mac",value:preferences.historyEnabled){preferences.historyEnabled = $0})
-        let historyNote = Brand.label("History is off by default. When enabled, keep at most 50 captures or 250 MB. Clear it from the History window.",size:11)
+        let keep = check("Keep history",value:preferences.historyEnabled){preferences.historyEnabled = $0}
+        keep.identifier = .init("settings.keep-history");keep.setAccessibilityLabel("Keep editable screenshot history on this Mac");add(keep)
+        let historyNote = Brand.label("Off by default. When on, Home shows your Recent screenshots, keeping at most 50 captures or 250 MB on this Mac.",size:11)
         historyNote.maximumNumberOfLines = 3;historyNote.lineBreakMode = .byWordWrapping;historyNote.textColor = .secondaryLabelColor;add(historyNote)
+        let clear = ActionButton(title:"Clear history…",symbol:"trash") { [weak self] in self?.confirmClearHistory() }
+        clear.identifier = .init("settings.clear-history");add(clear)
         let name = NSTextField(string:preferences.filename);name.target = self;name.action = #selector(filenameChanged);name.delegate = self;name.identifier = .init("filename-prefix");name.setAccessibilityLabel("Default screenshot filename");add(row("Filename prefix",control:name))
         let directory = ActionButton(title:"Choose default save folder…",symbol:"folder") { [weak self] in
             let panel = NSOpenPanel();panel.canChooseDirectories = true;panel.canChooseFiles = false;panel.directoryURL = preferences.directory
@@ -144,6 +148,17 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
         };add(historyDirectory)
         let note = Brand.label("Free. No accounts, uploads, analytics or watermark. Capture permissions are controlled by macOS.",size:11)
         note.maximumNumberOfLines = 3;note.lineBreakMode = .byWordWrapping;note.textColor = .secondaryLabelColor;add(note)
+    }
+    private func confirmClearHistory() {
+        let alert = NSAlert();alert.messageText = "Clear screenshot history?";alert.informativeText = "This removes saved captures and their editable state from Velinshot on this Mac. Exported files are kept."
+        alert.addButton(withTitle:"Clear History");alert.addButton(withTitle:"Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do { try clearHistory() } catch { show(error) }
+    }
+    /// Removes every Recent screenshot in the current history folder and tells Home to refresh.
+    func clearHistory() throws {
+        try HistoryStore(directory:preferences.historyDirectory).clear()
+        NotificationCenter.default.post(name:HomeController.historyChanged,object:nil)
     }
     private func refreshEditorRows() {
         let map = preferences.editorShortcuts

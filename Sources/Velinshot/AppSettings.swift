@@ -41,6 +41,11 @@ final class AppSettings {
     /// One-time moves of stored preferences. Each flag records that its move ran, so a later user choice sticks.
     private func migrate() {
         if !defaults.bool(forKey:"migration.pngDefault.v1") { defaults.set(false,forKey:"jpegByDefault");defaults.set(true,forKey:"migration.pngDefault.v1") }
+        // The welcome window became Home; its launch choice carries over.
+        if !defaults.bool(forKey:"migration.showHome.v1") {
+            if let old = defaults.object(forKey:"showWelcome") { defaults.set(old,forKey:"showHomeAtLaunch");defaults.removeObject(forKey:"showWelcome") }
+            defaults.set(true,forKey:"migration.showHome.v1")
+        }
     }
     private func bool(_ key: String, default fallback: Bool) -> Bool {
         defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)
@@ -59,7 +64,7 @@ final class AppSettings {
     var sound: Bool { get { bool("sound", default: false) } set { set(newValue, "sound") } }
     var historyEnabled: Bool { get { bool("historyEnabled", default: false) } set { set(newValue, "historyEnabled") } }
     var jpegByDefault: Bool { get { bool("jpegByDefault", default: false) } set { set(newValue, "jpegByDefault") } }
-    var showWelcome: Bool { get { bool("showWelcome", default: true) } set { set(newValue, "showWelcome") } }
+    var showHomeAtLaunch: Bool { get { bool("showHomeAtLaunch", default: true) } set { set(newValue, "showHomeAtLaunch") } }
     var filename: String { get { defaults.string(forKey: "filename") ?? "Screenshot" } set { set(newValue, "filename") } }
     var directory: URL {
         get { directoryURL("saveDirectory",fallback:FileManager.default.urls(for:.desktopDirectory,in:.userDomainMask)[0]) }

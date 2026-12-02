@@ -8,14 +8,23 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Sendable {
     public let stateFile: String
     public let width: Int
     public let height: Int
+    /// Pixels per on-screen point of the source (2 for Retina). Missing in entries saved before it was recorded.
+    public let scale: Double?
 
-    public init(id: UUID, createdAt: Date, imageFile: String, stateFile: String, width: Int, height: Int) {
+    public init(id: UUID, createdAt: Date, imageFile: String, stateFile: String, width: Int, height: Int, scale: Double? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.imageFile = imageFile
         self.stateFile = stateFile
         self.width = width
         self.height = height
+        self.scale = scale
+    }
+
+    /// The source scale to reopen with, so a copy pastes at its true on-screen size. Older entries count as 1.
+    public var pointScale: CGFloat {
+        guard let scale, scale.isFinite, scale >= 1, scale <= 8 else { return 1 }
+        return CGFloat(scale)
     }
 }
 
@@ -32,12 +41,13 @@ public struct HistoryStore {
     }
 
     @discardableResult
-    public func save(image: CGImage, state: EditState) throws -> HistoryEntry {
+    public func save(image: CGImage, state: EditState, scale: CGFloat = 1) throws -> HistoryEntry {
         try ensureDirectory()
         _ = try CanvasRenderer.layout(sourceSize: CGSize(width: image.width, height: image.height), state: state)
         let id = UUID()
         let entry = HistoryEntry(id: id, createdAt: Date(), imageFile: "\(id.uuidString).png",
-                                 stateFile: "\(id.uuidString).state.json", width: image.width, height: image.height)
+                                 stateFile: "\(id.uuidString).state.json", width: image.width, height: image.height,
+                                 scale: scale.isFinite && scale > 1 ? Double(min(scale, 8)) : nil)
         let imageData = try ImageExporter.data(image: image, format: .png)
         let stateData = try JSONEncoder().encode(state)
         let entryData = try JSONEncoder().encode(entry)
@@ -139,6 +149,16 @@ public struct HistoryStore {
             throw error
         } catch {
             throw VelinshotError.corruptHistory("The history metadata or source is missing, damaged or unwritable.")
+        }
+    }
+
+    /// Removes one entry's metadata first (so readers stop listing it), then its image and edit state.
+    /// Deleting an entry that is already gone succeeds.
+    public func delete(_ entry: HistoryEntry) throws {
+        try validate(entry)
+        for name in [metadataName(entry.id), entry.imageFile, entry.stateFile] {
+            let url = try safeURL(name)
+            if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
         }
     }
 

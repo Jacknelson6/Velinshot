@@ -26,7 +26,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     var onOpen: (() -> Void)?
     var onPaste: (() -> Void)?
     var onSettings: (() -> Void)?
-    var onHistory: (() -> Void)?
+    var onHome: (() -> Void)?
     var onImportURL: ((URL) -> Void)?
     var onImportData: ((Data) -> Void)?
     var historyEntry: HistoryEntry?
@@ -191,7 +191,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         let undo = StudioButton(symbol:"arrow.uturn.backward") { [weak self] in self?.undoEdit() };undo.toolTip = "Undo (⌘Z)";undoButton = undo
         let redo = StudioButton(symbol:"arrow.uturn.forward") { [weak self] in self?.redoEdit() };redo.toolTip = "Redo (⇧⌘Z)";redoButton = redo
         let capture = StudioButton("Capture",symbol:"viewfinder") { [weak self] in self?.onCapture?() };capture.toolTip = "New capture"
-        let more = StudioButton("More",symbol:"ellipsis") {};more.actionHandler = { [weak self,weak more] in if let more { self?.showMore(more) } };more.toolTip = "Fit, copy image text, share, open, history and settings";more.setAccessibilityLabel("More actions");moreActionsButton = more
+        let more = StudioButton("More",symbol:"ellipsis") {};more.actionHandler = { [weak self,weak more] in if let more { self?.showMore(more) } };more.toolTip = "Fit, copy image text, share, open, Home and settings";more.setAccessibilityLabel("More actions");moreActionsButton = more
         let spacer = NSView();spacer.setContentHuggingPriority(.defaultLow,for:.horizontal)
         let actions = NSStackView(views:[capture,undo,redo,more]);actions.spacing = 6;actions.identifier = .init("editor.header.actions")
         let headerStack = NSStackView(views:[icon,titleGroup,spacer,actions]);headerStack.spacing = 10;headerStack.alignment = .centerY
@@ -250,7 +250,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         let text = NSMenuItem(title:"Copy Image Text…",action:#selector(requestImageText),keyEquivalent:"");text.target = self;text.image = Brand.symbol("text.viewfinder");text.isEnabled = !recognizingText;menu.addItem(text)
         let share = NSMenuItem(title:"Share Screenshot…",action:#selector(requestShare),keyEquivalent:"");share.target = self;share.image = Brand.symbol("square.and.arrow.up");menu.addItem(share)
         menu.addItem(.separator())
-        let entries:[(String,Selector,String)] = [("Open Image…",#selector(requestOpen),"o"),("Open from Clipboard",#selector(requestPaste),"v"),("Screenshot History…",#selector(requestHistory),""),("Settings…",#selector(requestSettings),",")]
+        let entries:[(String,Selector,String)] = [("Open Image…",#selector(requestOpen),"o"),("Open from Clipboard",#selector(requestPaste),"v"),("Home",#selector(requestHome),""),("Settings…",#selector(requestSettings),",")]
         for (title,action,key) in entries { let item = NSMenuItem(title:title,action:action,keyEquivalent:key);item.target = self;menu.addItem(item) }
         return menu
     }
@@ -297,7 +297,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     @objc private func requestShare() { if let sender = moreActionsButton { shareScreenshot(sender) } }
     @objc private func requestOpen() { onOpen?() }
     @objc private func requestPaste() { onPaste?() }
-    @objc private func requestHistory() { onHistory?() }
+    @objc private func requestHome() { onHome?() }
     @objc private func requestSettings() { onSettings?() }
     private func buildInspector() -> NSView {
         let panel = StudioSurface()
@@ -862,7 +862,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         guard preferences.historyEnabled else { return true }
         do {
             if let entry = historyEntry { try historyStore.update(entry,state:canvas.state) }
-            else { historyEntry = try historyStore.save(image:source,state:canvas.state) }
+            else { historyEntry = try historyStore.save(image:source,state:canvas.state,scale:sourceScale);NotificationCenter.default.post(name:HomeController.historyChanged,object:nil) }
             return true
         } catch { historyFailure = error.localizedDescription;setStatus("History could not be saved: \(error.localizedDescription)",error:true);return false }
     }

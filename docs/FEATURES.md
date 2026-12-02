@@ -27,7 +27,7 @@ The table maps capabilities to the app's controls. [Validation and remaining liv
 | Drag finished image | Native promised PNG file plus PNG pasteboard data |
 | Share | macOS Share picker; no built-in cloud upload |
 | Open file/clipboard | File menu, toolbar and image drop |
-| Screenshot history | Opt-in editable history with local storage bounds and folder selection |
+| Home and Recent screenshots | Home opens at launch, on Dock click and from Open Velinshot in the menu bar; opt-in editable history shows as a live thumbnail grid with local storage bounds and folder selection |
 | Reopen closed screenshot | One most recent closed image kept in memory |
 | Launch/login, Dock, sound, filenames, default save folder | Settings using native macOS services |
 | Updates | Native Sparkle check, signed download/install and restart; optional automatic checks, no silent install |

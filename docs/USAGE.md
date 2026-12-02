@@ -55,7 +55,7 @@ Use **Frame**, **Backdrop** and **Output** to adjust geometry, backgrounds and e
 
 The larger tool rail keeps **Select**, **Arrow**, **Rectangle**, **Text**, **Highlight**, **Redact** and **Crop** visible. **More tools** contains Draw, Line, Ellipse, Number and Blur. A secondary tool stays indicated on that button while selected; every tool also keeps its letter shortcut.
 
-Frame shows Padding, Corners, Shadow and Auto balance first. Expand **Advanced frame** for Inset, Inset fill and Border. Reset crop remains visible. The header's **More** menu contains Fit to Preview, Copy Image Text, Share Screenshot, import, history and Settings actions. Copy and Save stay visible at the bottom.
+Frame shows Padding, Corners, Shadow and Auto balance first. Expand **Advanced frame** for Inset, Inset fill and Border. Reset crop remains visible. The header's **More** menu contains Fit to Preview, Copy Image Text, Share Screenshot, import, Home and Settings actions. Copy and Save stay visible at the bottom.
 
 | Backdrop | Output |
 |---|---|
@@ -112,7 +112,7 @@ Try the **Capture** button in Velinshot first. If that works, open **Settings â†
 
 ## Local files and limits
 
-History is off by default. When enabled, it keeps at most **50 entries or 250 MB** in Application Support, or a dedicated `Velinshot History` subfolder at your chosen location. Presets and imported background assets are stored locally. The most recently closed screenshot stays in memory until replaced or the app quits.
+History is off by default. Turn on **Keep history** in Settings to see your Recent screenshots in Home, newest first; click one to keep editing, or right-click to Copy, Show in Finder or Delete. **Clear history** is in Settings too. History keeps at most **50 entries or 250 MB** in Application Support, or a dedicated `Velinshot History` subfolder at your chosen location. Presets and imported background assets are stored locally. The most recently closed screenshot stays in memory until replaced or the app quits.
 
 Image input is limited to **40 megapixels**, **16,384 pixels per side** and **250 MB encoded input**. Fixed-size exports fit the source uniformly and fill extra space with the selected background. Watermark text can be rejected if the chosen output is too small; clear it or use a larger canvas. Dynamic or inaccessible wallpapers fall back to the current gradient.
 

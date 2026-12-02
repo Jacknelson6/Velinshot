@@ -153,18 +153,18 @@ enum EditorChromeChecks {
         try check(advanced.isHidden && editor.frameControlsFit,"collapsing advanced options keeps Reset crop reachable")
         try check(window.firstResponder === disclosure || window.firstResponder === editor.canvas,"collapsing advanced options moves focus out of hidden controls")
 
-        var opened = false,pasted = false,history = false,settings = false
-        editor.onOpen = { opened = true };editor.onPaste = { pasted = true };editor.onHistory = { history = true };editor.onSettings = { settings = true }
+        var opened = false,pasted = false,home = false,settings = false
+        editor.onOpen = { opened = true };editor.onPaste = { pasted = true };editor.onHome = { home = true };editor.onSettings = { settings = true }
         let actionsMenu = editor.makeMoreMenu()
-        for title in ["Fit to Preview","Copy Image Text…","Share Screenshot…","Open Image…","Open from Clipboard","Screenshot History…","Settings…"] {
+        for title in ["Fit to Preview","Copy Image Text…","Share Screenshot…","Open Image…","Open from Clipboard","Home","Settings…"] {
             try check(actionsMenu.items.contains{$0.title == title && $0.action != nil && $0.target === editor},"\(title) is discoverable and routed in More")
         }
         try check(actionsMenu.items.contains{$0.title == "Share Screenshot…" && $0.action == NSSelectorFromString("requestShare") && $0.target === editor},"Share routes from More to the editor's native sharing action")
-        for title in ["Open Image…","Open from Clipboard","Screenshot History…","Settings…"] {
+        for title in ["Open Image…","Open from Clipboard","Home","Settings…"] {
             guard let item = actionsMenu.items.first(where:{$0.title == title}),let action = item.action else { throw VelinshotError.invalidImage("Missing More action") }
             try check(NSApp.sendAction(action,to:item.target,from:item),"\(title) invokes its real action")
         }
-        try check(opened && pasted && history && settings,"moved More actions reach their application callbacks")
+        try check(opened && pasted && home && settings,"moved More actions reach their application callbacks")
 
         let field = NSTextView(frame:CGRect(x:0,y:0,width:100,height:40));field.isEditable = true;root.addSubview(field)
         defer { field.removeFromSuperview() }

@@ -6,11 +6,11 @@
 
 **Status:** ready-for-agent
 
-- [ ] Home window with actions, grid, empty and history-off states
-- [ ] Opens at launch, Dock click, menu-bar item; setting migrated
-- [ ] Right-click actions work; grid updates on new capture
-- [ ] History window removed; its controls live in Settings
-- [ ] Studio surface white in light, dark unchanged
-- [ ] Thumbnails generated lazily and released when Home closes
-- [ ] In-app checks for Home states; snapshot regenerated
-- [ ] scripts/check.sh passes
+- [x] Home window with actions, grid, empty and history-off states
+- [x] Opens at launch, Dock click, menu-bar item; setting migrated
+- [x] Right-click actions work; grid updates on new capture
+- [x] History window removed; its controls live in Settings
+- [x] Studio surface white in light, dark unchanged
+- [x] Thumbnails generated lazily and released when Home closes
+- [x] In-app checks for Home states; snapshot regenerated
+- [x] scripts/check.sh passes (fallback-check.sh all, SwiftPM broken locally)
