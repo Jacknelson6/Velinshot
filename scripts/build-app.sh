@@ -36,9 +36,14 @@ if [ -d Resources/AppIcon.icon ] && xcrun --find actool >/dev/null 2>&1; then
   minimum_macos="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)"
   xcrun actool "$PWD/Resources/AppIcon.icon" --compile "$actool_dir" --app-icon AppIcon --platform macosx \
     --target-device mac --minimum-deployment-target "$minimum_macos" --output-partial-info-plist "$actool_dir/partial.plist" \
-    --errors --warnings >"$PWD/build/actool.log"
-  cp "$actool_dir/Assets.car" "$bundle_path/Contents/Resources/Assets.car"
-  /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$bundle_path/Contents/Info.plist"
+    --errors --warnings >"$PWD/build/actool.log" || true
+  if [ -f "$actool_dir/Assets.car" ]; then
+    cp "$actool_dir/Assets.car" "$bundle_path/Contents/Resources/Assets.car"
+    /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$bundle_path/Contents/Info.plist"
+  else
+    # Icon Composer .icon files need Xcode 26 or later; older actool compiles nothing.
+    printf 'Icon appearance variants skipped: this actool cannot compile AppIcon.icon (needs Xcode 26), bundling AppIcon.icns only.\n'
+  fi
 else
   printf 'Icon appearance variants skipped: Xcode actool is not available, bundling AppIcon.icns only.\n'
 fi
