@@ -61,11 +61,13 @@ final class CaptureController {
     private var selectedWindow: SCWindow?
     private var zOrder: [CGWindowID: Int] = [:]
     var isCapturing: Bool { session.id != nil }
+    /// Pixels per point of the last finished capture, so copies paste at their on-screen size.
+    private(set) var scale: CGFloat = 1
 
     func begin(_ mode: Mode = .area, completion: @escaping (Result<CGImage, Error>) -> Void) {
         guard NSApp.modalWindow == nil else { NSSound.beep(); return }
         guard let token = session.begin() else { return }
-        self.mode = mode; self.completion = completion
+        self.mode = mode; self.completion = completion; scale = 1
         start = nil; pointerDown = false; pointer = NSEvent.mouseLocation; selectedWindow = nil; windowMode = false
         let screens = NSScreen.screens
         displays = Self.geometry(for: screens)
@@ -214,6 +216,7 @@ final class CaptureController {
         config.captureResolution = .best
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         guard session.id == token, !Task.isCancelled else { throw CaptureFailure.cancelled }
+        self.scale = scale
         return image
     }
     private func capture(rect: CGRect, token: UUID) async throws -> CGImage {
@@ -243,6 +246,7 @@ final class CaptureController {
             bitmap.draw(image, in: part.destinationRect)
         }
         guard let image = bitmap.makeImage() else { throw CaptureFailure.noDisplay }
+        scale = plan.scale
         return image
     }
     private func validate(width: Int, height: Int) throws {

@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let title:String
         let historyEntry:HistoryEntry?
         let historyDirectory:URL
+        var scale:CGFloat = 1
     }
     private let capture = CaptureController()
     private let shortcuts = GlobalShortcuts()
@@ -137,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             defer { self?.updater.workStateDidChange() }
             switch result {
             case .success(let image):
-                self?.prepareImages([(.image(image),nil,"Screenshot")],quickCopy:quickCopy)
+                self?.prepareImages([(.image(image,scale:self?.capture.scale ?? 1),nil,"Screenshot")],quickCopy:quickCopy)
             case .failure(let error):
                 if let failure = error as? CaptureFailure,case .cancelled = failure { return }
                 self?.showCaptureError(error)
@@ -145,14 +146,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         updater.workStateDidChange()
     }
-    private func present(_ image:CGImage,state:EditState? = nil,title:String = "Screenshot",historyEntry:HistoryEntry? = nil,preparedPreview:ImagePreview? = nil,preparedAnalysis:DocumentAnalysis = DocumentAnalysis()) {
-        guard let preparedPreview else { prepareImages([(.image(image),state,title)],historyEntry:historyEntry);return }
+    private func present(_ image:CGImage,state:EditState? = nil,title:String = "Screenshot",historyEntry:HistoryEntry? = nil,preparedPreview:ImagePreview? = nil,preparedAnalysis:DocumentAnalysis = DocumentAnalysis(),scale:CGFloat = 1) {
+        guard let preparedPreview else { prepareImages([(.image(image,scale:scale),state,title)],historyEntry:historyEntry);return }
 
         welcome?.window?.orderOut(nil)
-        let editor = EditorController(source:image,state:state,title:title,preparedPreview:preparedPreview,preparedAnalysis:preparedAnalysis)
+        let editor = EditorController(source:image,state:state,title:title,preparedPreview:preparedPreview,preparedAnalysis:preparedAnalysis,sourceScale:scale)
         editor.historyEntry = historyEntry
         editor.onClose = { [weak self,weak editor] in
-            if let editor { self?.lastClosed = ClosedScreenshot(image:editor.source,state:editor.state,title:editor.window?.title ?? "Screenshot",historyEntry:editor.historyEntry,historyDirectory:AppSettings.shared.historyDirectory) }
+            if let editor { self?.lastClosed = ClosedScreenshot(image:editor.source,state:editor.state,title:editor.window?.title ?? "Screenshot",historyEntry:editor.historyEntry,historyDirectory:AppSettings.shared.historyDirectory,scale:editor.sourceScale) }
             self?.editors.removeAll{$0 === editor}
             self?.updater.workStateDidChange()
             DispatchQueue.main.async { [weak self] in self?.updateDockPolicy() }
@@ -204,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if quickCopy { self.copyPrepared(prepared) }
                 else {
                     let entry = historyDirectory == AppSettings.shared.historyDirectory ? historyEntry : nil
-                    self.present(prepared.source,state:prepared.state,title:prepared.title,historyEntry:entry,preparedPreview:prepared.preview,preparedAnalysis:prepared.analysis)
+                    self.present(prepared.source,state:prepared.state,title:prepared.title,historyEntry:entry,preparedPreview:prepared.preview,preparedAnalysis:prepared.analysis,scale:prepared.scale)
                 }
             case .failure(let error):self.showError(error)
             }
@@ -222,14 +223,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func finishLoading() { loadingTask?.cancel();loadingTask = nil;loadingWindow?.close();loadingWindow = nil;updater.workStateDidChange() }
     private func copyPrepared(_ prepared:PreparedDocument) {
         guard let output = prepared.quickCopyOutput else { return }
-        let board = NSPasteboard.general;board.clearContents()
-        guard board.writeObjects([NSImage(cgImage:output,size:CGSize(width:output.width,height:output.height))]) else { showError(VelinshotError.invalidImage("Clipboard is busy. Try again."));return }
+        let size = ClipboardImage.pointSize(of:output,source:prepared.source,state:prepared.state,scale:prepared.scale)
+        guard ClipboardImage.write(output,pointSize:size,to:.general) else { showError(VelinshotError.invalidImage("Clipboard is busy. Try again."));return }
         var entry:HistoryEntry?,historyError:Error?
         if AppSettings.shared.historyEnabled {
             do { entry = try HistoryStore(directory:AppSettings.shared.historyDirectory).save(image:prepared.source,state:prepared.state) }
             catch { historyError = error }
         }
-        lastClosed = ClosedScreenshot(image:prepared.source,state:prepared.state,title:prepared.title,historyEntry:entry,historyDirectory:AppSettings.shared.historyDirectory)
+        lastClosed = ClosedScreenshot(image:prepared.source,state:prepared.state,title:prepared.title,historyEntry:entry,historyDirectory:AppSettings.shared.historyDirectory,scale:prepared.scale)
         if AppSettings.shared.sound { NSSound(named:"Pop")?.play() }
         if let historyError {
             let alert = NSAlert();alert.messageText = "Copied, but history was not saved";alert.informativeText = historyError.localizedDescription+" Choose another history folder in Settings. You can still reopen the screenshot from File → Reopen Closed Screenshot.";alert.runModal()
@@ -258,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func reopenClosed() {
         guard let lastClosed else { return }
         let entry = lastClosed.historyDirectory == AppSettings.shared.historyDirectory ? lastClosed.historyEntry : nil
-        present(lastClosed.image,state:lastClosed.state,title:lastClosed.title,historyEntry:entry)
+        present(lastClosed.image,state:lastClosed.state,title:lastClosed.title,historyEntry:entry,scale:lastClosed.scale)
     }
     @objc func copy(_ sender:Any?) { activeEditor?.copyImage() }
     @objc func undo(_ sender:Any?) { activeEditor?.undoEdit() }

@@ -121,7 +121,10 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
         let updateDescription = Brand.label("",size:11);updateDescription.maximumNumberOfLines = 4;updateDescription.lineBreakMode = .byWordWrapping;updateDescription.textColor = .secondaryLabelColor
         updateNote = updateDescription;add(updateDescription)
         add(section("Files & history"))
-        add(check("Compress to JPEG by default",value:preferences.jpegByDefault){preferences.jpegByDefault = $0})
+        let quality = NSSlider(value:preferences.quality,minValue:0.1,maxValue:1,target:self,action:#selector(qualityChanged))
+        quality.identifier = .init("settings.jpeg-quality");quality.setAccessibilityLabel("JPEG quality");quality.isEnabled = preferences.jpegByDefault
+        let jpeg = check("Compress to JPEG by default",value:preferences.jpegByDefault){preferences.jpegByDefault = $0;quality.isEnabled = $0}
+        jpeg.identifier = .init("settings.jpeg-default");add(jpeg);add(row("JPEG quality",control:quality))
         add(check("Keep editable screenshot history on this Mac",value:preferences.historyEnabled){preferences.historyEnabled = $0})
         let historyNote = Brand.label("History is off by default. When enabled, keep at most 50 captures or 250 MB. Clear it from the History window.",size:11)
         historyNote.maximumNumberOfLines = 3;historyNote.lineBreakMode = .byWordWrapping;historyNote.textColor = .secondaryLabelColor;add(historyNote)
@@ -226,6 +229,7 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
     private func check(_ title:String,value:Bool,onChange:@escaping(Bool)->Void) -> NSButton {
         let button = CheckButton(title:title,value:value,onChange:onChange);button.font = .systemFont(ofSize:12);return button
     }
+    @objc private func qualityChanged(_ sender:NSSlider) { preferences.quality = sender.doubleValue }
     @objc private func filenameChanged(_ sender:NSTextField) { preferences.filename = sender.stringValue }
     func controlTextDidChange(_ notification:Notification) { if let field = notification.object as? NSTextField,field.identifier?.rawValue == "filename-prefix" { preferences.filename = field.stringValue } }
     private func show(_ error:Error) { let alert = NSAlert(error:error);if let window { alert.beginSheetModal(for:window) } }

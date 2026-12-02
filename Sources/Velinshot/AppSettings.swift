@@ -37,7 +37,11 @@ final class AppSettings {
     static let shared = AppSettings()
     static let changed = Notification.Name("VelinshotSettingsChanged")
     private let defaults: UserDefaults
-    init(defaults:UserDefaults = .standard) { self.defaults = defaults }
+    init(defaults:UserDefaults = .standard) { self.defaults = defaults;migrate() }
+    /// One-time moves of stored preferences. Each flag records that its move ran, so a later user choice sticks.
+    private func migrate() {
+        if !defaults.bool(forKey:"migration.pngDefault.v1") { defaults.set(false,forKey:"jpegByDefault");defaults.set(true,forKey:"migration.pngDefault.v1") }
+    }
     private func bool(_ key: String, default fallback: Bool) -> Bool {
         defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)
     }
@@ -54,7 +58,7 @@ final class AppSettings {
     var hideDockWhenClosed: Bool { get { bool("hideDockWhenClosed", default: true) } set { set(newValue, "hideDockWhenClosed") } }
     var sound: Bool { get { bool("sound", default: false) } set { set(newValue, "sound") } }
     var historyEnabled: Bool { get { bool("historyEnabled", default: false) } set { set(newValue, "historyEnabled") } }
-    var jpegByDefault: Bool { get { bool("jpegByDefault", default: true) } set { set(newValue, "jpegByDefault") } }
+    var jpegByDefault: Bool { get { bool("jpegByDefault", default: false) } set { set(newValue, "jpegByDefault") } }
     var showWelcome: Bool { get { bool("showWelcome", default: true) } set { set(newValue, "showWelcome") } }
     var filename: String { get { defaults.string(forKey: "filename") ?? "Screenshot" } set { set(newValue, "filename") } }
     var directory: URL {

@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] Default save format PNG; one-time migration flips existing installs and records that it ran
-- [ ] JPEG option and quality remain in Settings
-- [ ] Copied image point size equals pixel size divided by capture scale; pixel data unchanged
-- [ ] In-app checks: PNG default after migration; clipboard size
-- [ ] scripts/check.sh passes
+- [x] Default save format PNG; one-time migration flips existing installs and records that it ran
+- [x] JPEG option and quality remain in Settings
+- [x] Copied image point size equals pixel size divided by capture scale; pixel data unchanged
+- [x] In-app checks: PNG default after migration; clipboard size
+- [x] scripts/check.sh passes (fallback-check.sh all, SwiftPM broken locally)

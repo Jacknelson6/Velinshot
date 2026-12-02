@@ -210,6 +210,7 @@ enum PlatformChecks {
         count += try EditorChromeChecks.run(directory:directory)
         count += try SizeStepChecks.run(directory:directory)
         count += try ShortcutSettingsChecks.run(directory:directory)
+        count += try SharperOutputChecks.run(directory:directory)
         print("\(count) platform integration checks passed in isolated settings and hidden native views.")
         return count
     }

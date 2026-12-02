@@ -18,6 +18,9 @@ final class EditorWindow: NSWindow {
 final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     let canvas: CanvasView
     let source: CGImage
+    /// Pixels per on-screen point of the source, so a copy pastes at its true size.
+    let sourceScale: CGFloat
+    var pasteboard = NSPasteboard.general
     var onClose: (() -> Void)?
     var onCapture: (() -> Void)?
     var onOpen: (() -> Void)?
@@ -97,11 +100,11 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     private var loadedBackgroundID:String?
     private var pendingBackgroundID:String?
 
-    init(source: CGImage, state: EditState? = nil, title: String = "Screenshot", preparedPreview:ImagePreview? = nil, preparedAnalysis:DocumentAnalysis = DocumentAnalysis(), preferences:AppSettings = .shared, supportDirectory:URL = AppSettings.supportDirectory) {
+    init(source: CGImage, state: EditState? = nil, title: String = "Screenshot", preparedPreview:ImagePreview? = nil, preparedAnalysis:DocumentAnalysis = DocumentAnalysis(), sourceScale:CGFloat = 1, preferences:AppSettings = .shared, supportDirectory:URL = AppSettings.supportDirectory) {
         self.preferences = preferences;self.supportDirectory = supportDirectory
         self.analysis = preparedAnalysis
         self.presetStore = PresetStore(fileURL:supportDirectory.appendingPathComponent("presets.json"))
-        self.source = source
+        self.source = source;self.sourceScale = sourceScale
         let initial:EditState
         if let state { initial = state }
         else { let prepared = NewDocument.prepare(source:source,style:preferences.style);initial = prepared.state;self.analysis = prepared.analysis }
@@ -806,9 +809,8 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         do {
             let image:CGImage
             if original { image = source } else { image = try renderedImage() }
-            let board = NSPasteboard.general
-            board.clearContents()
-            guard board.writeObjects([NSImage(cgImage:image,size:CGSize(width:image.width,height:image.height))]) else {
+            let size = ClipboardImage.pointSize(of:image,source:source,state:original ? nil : canvas.state,scale:sourceScale)
+            guard ClipboardImage.write(image,pointSize:size,to:pasteboard) else {
                 setStatus("Clipboard is busy. Try copying again.",error:true);return
             }
             let historyOK = persistHistory();playSound()
