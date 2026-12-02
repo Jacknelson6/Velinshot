@@ -16,7 +16,7 @@ The table maps capabilities to the app's controls. [Validation and remaining liv
 | Edit marks | Select/move/resize/recolor, text editing, delete, undo/redo |
 | Padding and inset | Independent outer mat and inner fill, original-pixel units |
 | Automatic inset fill | Follows the visible image's edge palette; manual color choice and Auto override |
-| Balance | Conservative uniform-edge trim, applied on import/capture or explicit toggle |
+| Balance | Full trim of every flat-colour edge band (window shadows count as margin), then equal padding on all four sides; on by default for imports and captures, off after a manual crop, restored by the Auto balance toggle |
 | Automatic color | Edge-band sampling on import/capture or explicit toggle |
 | Rounded corners, shadow | One native renderer for preview and export |
 | Desktop/color/gradient/image/none backgrounds | Inspector, managed imported image assets, transparent PNG |

@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Uneven flat margins are fully trimmed; real content never trimmed
-- [ ] Content centred with equal padding on all sides
-- [ ] Window shadow treated as margin
-- [ ] Default on; manual crop disables; toggle restores
-- [ ] Core tests (extend balance differential and edge coverage tests)
-- [ ] scripts/check.sh passes
+- [x] Uneven flat margins are fully trimmed; real content never trimmed
+- [x] Content centred with equal padding on all sides
+- [x] Window shadow treated as margin
+- [x] Default on; manual crop disables; toggle restores
+- [x] Core tests (extend balance differential and edge coverage tests)
+- [x] scripts/check.sh passes (fallback-check.sh all, SwiftPM broken locally)

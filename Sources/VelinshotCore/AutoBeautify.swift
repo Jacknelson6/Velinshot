@@ -101,50 +101,75 @@ public enum AutoBeautify {
         return (RGBA(first), RGBA(second))
     }
 
+    /// Balance: trims every flat margin band from each edge, then returns the
+    /// crop that leaves an equal safety edge on every side so the renderer's
+    /// symmetric padding centres the content. Nil means nothing to trim.
+    ///
+    /// Rules, all at source resolution:
+    /// - A line (row or column across the full image) is margin when it is flat:
+    ///   every pixel stays within 10 levels of a slowly adapting reference, so
+    ///   compression noise and gentle gradients pass while a hairline or a dot fails.
+    /// - Consecutive margin lines may drift by at most 3 levels on average, so a
+    ///   full-width flat panel of another colour stops the trim instead of being eaten.
+    /// - An opaque edge band is only trimmed when a perpendicular edge also has a
+    ///   band. A margin frames content around a corner; a flat strip on one edge
+    ///   only (a toolbar or title bar touching the edge) stays as content.
+    /// - With a clear border, transparent pixels and soft dark shadow pixels are
+    ///   margin, so a window capture centres on the window body.
     public static func contentBounds(source: CGImage) -> CGRect? {
-        // Seek exact boundaries at source resolution. Every omitted interior
-        // pixel is already enclosed by proven extrema; no thumbnail can erase
-        // a one-pixel mark. Uniform inputs still receive one complete scan.
         guard let sample = PixelSample(source: source) else { return nil }
-        let corners = [sample.pixel(x: 0, y: 0), sample.pixel(x: sample.width - 1, y: 0),
-                       sample.pixel(x: 0, y: sample.height - 1),
-                       sample.pixel(x: sample.width - 1, y: sample.height - 1)]
-        let reference = corners[0]
-        let transparentBorder = corners.allSatisfy { $0.3 < 8 }
-        guard transparentBorder || corners.allSatisfy({ distance($0, reference) < 10 }) else { return nil }
-        func isContent(x: Int, y: Int) -> Bool {
-            let pixel = sample.pixel(x: x, y: y)
-            return transparentBorder ? pixel.3 > 8 : distance(pixel, reference) > 10
-        }
-        func rowHasContent(_ y: Int) -> Bool {
-            for x in 0..<sample.width where isContent(x: x, y: y) { return true }
-            return false
-        }
-        var minY = 0
-        while minY < sample.height && !rowHasContent(minY) { minY += 1 }
-        guard minY < sample.height else { return nil }
-        var maxY = sample.height - 1
-        while maxY > minY && !rowHasContent(maxY) { maxY -= 1 }
-        func columnHasContent(_ x: Int) -> Bool {
-            for y in minY...maxY where isContent(x: x, y: y) { return true }
-            return false
-        }
-        var minX = 0
-        while minX < sample.width && !columnHasContent(minX) { minX += 1 }
-        var maxX = sample.width - 1
-        while maxX > minX && !columnHasContent(maxX) { maxX -= 1 }
-        // Preserve a small safety edge around anti-aliased content.
-        let margin = 2
-        let x = max(0, minX - margin), y = max(0, minY - margin)
-        let right = min(sample.width, maxX + 1 + margin), bottom = min(sample.height, maxY + 1 + margin)
-        let bounds = CGRect(x: x, y: y, width: right - x, height: bottom - y)
-        let full = CGRect(x: 0, y: 0, width: sample.width, height: sample.height)
-        guard bounds != full else { return nil }
-        return bounds
+        return sample.withPixels { balanceBounds(pixels: $0, width: sample.width, height: sample.height) }
     }
 
-    private static func distance(_ a: (UInt8, UInt8, UInt8, UInt8), _ b: (UInt8, UInt8, UInt8, UInt8)) -> Int {
-        max(abs(Int(a.0) - Int(b.0)), abs(Int(a.1) - Int(b.1)), abs(Int(a.2) - Int(b.2)), abs(Int(a.3) - Int(b.3)))
+    static func balanceBounds(pixels p: UnsafePointer<UInt8>, width w: Int, height h: Int) -> CGRect? {
+        // Premultiplied RGBA. Clear means transparent, or a shadow: alpha at most
+        // 160 with an unpremultiplied colour no brighter than 48.
+        func clear(_ o: Int) -> Bool {
+            let a = Int(p[o + 3])
+            if a < 8 { return true }
+            return a <= 160 && Int(max(p[o], p[o + 1], p[o + 2])) * 255 <= 48 * a
+        }
+        let transparent = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + w - 1) * 4].allSatisfy(clear)
+        typealias Mean = (Int, Int, Int, Int)
+        func flat(_ start: Int, _ count: Int, _ stride: Int) -> Mean? {
+            if transparent {
+                var o = start
+                for _ in 0..<count { if !clear(o) { return nil }; o += stride }
+                return (0, 0, 0, 0)
+            }
+            // Fixed-point (x8) exponential moving reference, alpha 1/8.
+            var r = Int(p[start]) * 8, g = Int(p[start + 1]) * 8, b = Int(p[start + 2]) * 8, a = Int(p[start + 3]) * 8
+            var sr = 0, sg = 0, sb = 0, sa = 0, o = start
+            for _ in 0..<count {
+                let pr = Int(p[o]), pg = Int(p[o + 1]), pb = Int(p[o + 2]), pa = Int(p[o + 3])
+                if abs(pr * 8 - r) > 80 || abs(pg * 8 - g) > 80 || abs(pb * 8 - b) > 80 || abs(pa * 8 - a) > 80 { return nil }
+                r += pr - (r >> 3); g += pg - (g >> 3); b += pb - (b >> 3); a += pa - (a >> 3)
+                sr += pr; sg += pg; sb += pb; sa += pa; o += stride
+            }
+            return (sr / count, sg / count, sb / count, sa / count)
+        }
+        func band(_ lines: Int, _ line: (Int) -> Mean?) -> Int {
+            var depth = 0, previous: Mean?
+            while depth < lines, let mean = line(depth) {
+                if let last = previous, max(abs(mean.0 - last.0), abs(mean.1 - last.1),
+                                            abs(mean.2 - last.2), abs(mean.3 - last.3)) > 3 { break }
+                previous = mean; depth += 1
+            }
+            return depth
+        }
+        let top = band(h) { flat($0 * w * 4, w, 4) }
+        guard top < h else { return nil }
+        let bottom = band(h) { flat((h - 1 - $0) * w * 4, w, 4) }
+        let left = band(w) { flat($0 * 4, h, w * 4) }
+        let right = band(w) { flat((w - 1 - $0) * 4, h, w * 4) }
+        let vertical = left > 0 || right > 0, horizontal = top > 0 || bottom > 0
+        let t = transparent || vertical ? top : 0, b = transparent || vertical ? bottom : 0
+        let l = transparent || horizontal ? left : 0, r = transparent || horizontal ? right : 0
+        guard t + b < h, l + r < w, t + b + l + r > 0 else { return nil }
+        // An equal safety edge on every side keeps anti-aliasing and centring;
+        // a side whose content touches the edge forces it to zero everywhere.
+        let safety = min(2, t, b, l, r)
+        return CGRect(x: l - safety, y: t - safety, width: w - r - l + safety * 2, height: h - b - t + safety * 2)
     }
 }
 
@@ -175,6 +200,10 @@ struct PixelSample {
         guard let data = context.data else { return nil }
         self.context = context
         storage = UnsafePointer(data.assumingMemoryBound(to: UInt8.self))
+    }
+
+    func withPixels<Result>(_ body: (UnsafePointer<UInt8>) -> Result) -> Result {
+        withExtendedLifetime(context) { body(storage) }
     }
 
     func pixel(x: Int, y: Int) -> (UInt8, UInt8, UInt8, UInt8) {

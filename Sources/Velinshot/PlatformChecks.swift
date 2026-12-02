@@ -205,6 +205,7 @@ enum PlatformChecks {
         count += try ImageWorkChecks.run()
         count += try CanvasMarginChecks.run(directory:directory)
         count += try InsetAutomaticChecks.run(directory:directory)
+        count += try BalanceChecks.run(directory:directory)
         count += try CaptureChecks.run()
         count += try UpdaterChecks.run()
         count += try EditorChromeChecks.run(directory:directory)

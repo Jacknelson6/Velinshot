@@ -2,7 +2,7 @@
 
 The app retains full-resolution source pixels for export while reusing one reduced display proxy for editing. Decode, exact balance and source preparation run on a serial worker. A newer request cancels queued work and suppresses stale delivery. Batch imports wait for main-thread presentation before preparing the next document. There are no recurring idle render timers or polling services.
 
-Exact balance uses the same original-resolution content predicate, corner safeguards and two-pixel safety margin as the earlier brute-force scan. Boundary seeking skips content interiors without downsampling thin marks. A retained normalization bitmap avoids a second owned full-size byte-array copy. Frozen encoded input uses a bounded bulk read plus a bounded short-read/growth continuation.
+Exact balance classifies whole rows and columns at original resolution, stopping each edge at its first non-flat line, and is checked against a brute-force oracle that classifies every line. It reads the retained bitmap directly without downsampling thin marks. On a synthetic 8.85 MP frame it measured about 26 ms in release against about 54 ms for the earlier scan (33.18 MP: about 115 ms against 205 ms). A retained normalization bitmap avoids a second owned full-size byte-array copy. Frozen encoded input uses a bounded bulk read plus a bounded short-read/growth continuation.
 
 ## Measurement scope
 
