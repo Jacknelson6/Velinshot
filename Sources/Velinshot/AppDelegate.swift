@@ -282,7 +282,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     @objc func shortcutHelp() {
         let alert = NSAlert();alert.messageText = "A shorter way to share."
-        alert.informativeText = "Capture: \(AppSettings.shared.captureShortcut.display)\nCapture selection: drag an area; Space for a window; Esc cancels\nCopy: C or ⌘C\nSave with destination picker: S or ⌘S\nUndo / redo: ⌘Z / ⇧⌘Z\nDraw D · Arrow A · Box R · Ellipse E · Text T\nHighlight H · Blur B · Redact K · Number N · Crop X\nSelect V · Line L · Delete removes selected mark\nFit ⌘0 · Zoom ⌘+ / ⌘−\n\nLetter shortcuts stay out of the way while typing text."
+        let map = AppSettings.shared.editorShortcuts
+        func keys(_ action:EditorAction) -> String { map.keys(for:action).map(\.display).joined(separator:" or ") }
+        func tools(_ list:[EditorTool]) -> String { list.map { "\($0.name) \(keys($0.action))" }.joined(separator:" · ") }
+        alert.informativeText = "Capture: \(AppSettings.shared.captureShortcut.display)\nCapture selection: drag an area; Space for a window; Esc cancels\nCopy: \(keys(.copy))\nSave with destination picker: \(keys(.save))\nUndo / redo: ⌘Z / ⇧⌘Z\n\(tools([.pen,.arrow,.rectangle,.ellipse,.text]))\n\(tools([.highlighter,.blur,.redact,.number,.crop]))\n\(tools([.select,.line])) · Delete removes selected mark\nFit ⌘0 · Zoom ⌘+ / ⌘−\n\nChange Editor shortcuts in Settings. Letter shortcuts stay out of the way while typing text."
         alert.runModal()
     }
     @objc private func checkUpdates() {

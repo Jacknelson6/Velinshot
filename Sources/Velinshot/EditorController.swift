@@ -32,6 +32,9 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     private var textEditingActive = false
     private var toolButtons: [EditorTool: NSButton] = [:]
     private weak var moreToolsButton:StudioButton?
+    private weak var copyButton:StudioButton?
+    private weak var saveButton:StudioButton?
+    private var settingsObserver:NSObjectProtocol?
     private weak var moreActionsButton:StudioButton?
     private weak var advancedFrameSection:NSView?
     private weak var advancedFrameButton:StudioButton?
@@ -118,6 +121,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         editorUndo.levelsOfUndo = 100
         window.onKey = { [weak self] in self?.handleKey($0) ?? false }
         buildInterface()
+        settingsObserver = NotificationCenter.default.addObserver(forName:AppSettings.changed,object:preferences,queue:.main) { [weak self] _ in self?.refreshShortcutHints() }
         canvas.onCommit = { [weak self] before, after in self?.commit(before:before,after:after) }
         canvas.onGestureEnd = { [weak self] in self?.scheduleInsetRefresh() }
         canvas.onError = { [weak self] in self?.setStatus($0.localizedDescription,error:true) }
@@ -151,6 +155,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         NSApp.activate(ignoringOtherApps:true)
         window?.makeFirstResponder(canvas)
     }
+    deinit { if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) } }
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
         if textEditingActive || (window.firstResponder as? NSTextView)?.isEditable == true { return fieldUndo }
         return editorUndo
@@ -206,7 +211,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         let order:[EditorTool] = [.select,.arrow,.rectangle,.text,.highlighter,.redact,.crop]
         for tool in order {
             let button = StudioButton(symbol:tool.symbol,kind:.tool) { [weak self] in self?.setTool(tool) }
-            button.toolTip = tool.title;button.setAccessibilityLabel(tool.title);button.setButtonType(.pushOnPushOff)
+            button.setButtonType(.pushOnPushOff)
             button.widthAnchor.constraint(equalToConstant:StudioMetrics.toolTarget).isActive = true
             toolButtons[tool] = button;tools.addArrangedSubview(button)
         }
@@ -215,9 +220,9 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         moreTools.setButtonType(.pushOnPushOff);moreTools.showsMenuIndicator = true
         moreTools.widthAnchor.constraint(equalToConstant:StudioMetrics.toolTarget).isActive = true
         moreTools.identifier = .init("editor.more-tools");moreToolsButton = moreTools;tools.addArrangedSubview(moreTools)
-        setTool(.select)
-        let copy = StudioButton("Copy",symbol:"doc.on.doc",kind:.primary,shortcut:"C") { [weak self] in self?.copyImage() };copy.setAccessibilityLabel("Copy screenshot");copy.toolTip = "Copy and close (C or ⌘C)"
-        let save = StudioButton("Save",symbol:"square.and.arrow.down",kind:.secondary,shortcut:"S") { [weak self] in self?.saveImage() };save.setAccessibilityLabel("Save screenshot");save.toolTip = "Choose where to save (S or ⌘S)"
+        let copy = StudioButton("Copy",symbol:"doc.on.doc",kind:.primary) { [weak self] in self?.copyImage() };copy.setAccessibilityLabel("Copy screenshot");copyButton = copy
+        let save = StudioButton("Save",symbol:"square.and.arrow.down",kind:.secondary) { [weak self] in self?.saveImage() };save.setAccessibilityLabel("Save screenshot");saveButton = save
+        refreshShortcutHints();setTool(.select)
         let drag = DragExportButton();drag.imageProvider = { [weak self] in
             guard let self else { throw VelinshotError.renderingFailed };return try self.renderedImage()
         };drag.onError = { [weak self] in self?.showError($0) };drag.controlSize = .small
@@ -253,7 +258,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     func makeMoreToolsMenu() -> NSMenu {
         let menu = NSMenu(title:"More tools");menu.autoenablesItems = false
         for tool in [EditorTool.pen,.line,.ellipse,.number,.blur] {
-            let item = NSMenuItem(title:tool.title,action:#selector(chooseMoreTool),keyEquivalent:"")
+            let item = NSMenuItem(title:title(tool),action:#selector(chooseMoreTool),keyEquivalent:"")
             item.target = self;item.representedObject = tool.rawValue;item.image = Brand.symbol(tool.symbol)
             item.state = canvas.tool == tool ? .on : .off;menu.addItem(item)
         }
@@ -263,12 +268,26 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         guard let raw = sender.representedObject as? String,let tool = EditorTool(rawValue:raw) else { return }
         setTool(tool)
     }
+    private func title(_ tool:EditorTool) -> String { tool.title(in:preferences.editorShortcuts) }
+    /// Tool tooltips, labels and the Copy and Save hints follow the current Editor shortcuts.
+    private func refreshShortcutHints() {
+        let map = preferences.editorShortcuts
+        for (tool,button) in toolButtons { let title = tool.title(in:map);button.toolTip = title;button.setAccessibilityLabel(title) }
+        func keys(_ action:EditorAction) -> String { map.keys(for:action).map(\.display).joined(separator:" or ") }
+        for (button,action,hint) in [(copyButton,EditorAction.copy,"Copy and close"),(saveButton,.save,"Choose where to save")] {
+            guard let button else { continue }
+            let primary = map.keys(for:action).first?.display
+            button.shortcut = primary;button.toolTip = primary == nil ? hint : "\(hint) (\(keys(action)))"
+            button.invalidateIntrinsicContentSize();button.needsDisplay = true
+        }
+        updateMoreToolsButton()
+    }
     private func updateMoreToolsButton() {
         let selected = toolButtons[canvas.tool] == nil
         moreToolsButton?.state = selected ? .on : .off
-        moreToolsButton?.toolTip = selected ? "More tools · \(canvas.tool.title) selected" : "More tools · Draw, Line, Ellipse, Number and Blur"
+        moreToolsButton?.toolTip = selected ? "More tools · \(title(canvas.tool)) selected" : "More tools · Draw, Line, Ellipse, Number and Blur"
         moreToolsButton?.setAccessibilityLabel("More tools")
-        moreToolsButton?.setAccessibilityValue(selected ? "\(canvas.tool.title) selected" : "No secondary tool selected")
+        moreToolsButton?.setAccessibilityValue(selected ? "\(title(canvas.tool)) selected" : "No secondary tool selected")
     }
     @objc private func requestFit() { canvas.fit();window?.makeFirstResponder(canvas) }
     @objc private func requestImageText() { recognizeText() }
@@ -427,7 +446,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         }
         updateMoreToolsButton()
         window?.makeFirstResponder(canvas)
-        setStatus(tool.title)
+        setStatus(title(tool))
     }
     private func updateInspectorContext(_ annotation:Annotation?) {
         let active = annotation != nil || ![.select,.crop].contains(canvas.tool)

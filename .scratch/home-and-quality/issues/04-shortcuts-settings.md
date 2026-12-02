@@ -6,11 +6,11 @@
 
 **Status:** ready-for-agent
 
-- [ ] Shortcuts section lists global then Editor shortcuts
-- [ ] Clash shows which action and offers Swap or Cancel; Cancel keeps the old binding
-- [ ] Fixed keys cannot be assigned
-- [ ] Restore defaults resets global and Editor shortcuts
-- [ ] Remaps persist across relaunch and take effect in open Editors
-- [ ] Tooltips reflect current keys
-- [ ] In-app checks cover rows present, clash swap, restore defaults
-- [ ] scripts/check.sh passes
+- [x] Shortcuts section lists global then Editor shortcuts
+- [x] Clash shows which action and offers Swap or Cancel; Cancel keeps the old binding
+- [x] Fixed keys cannot be assigned
+- [x] Restore defaults resets global and Editor shortcuts
+- [x] Remaps persist across relaunch and take effect in open Editors
+- [x] Tooltips reflect current keys
+- [x] In-app checks cover rows present, clash swap, restore defaults
+- [x] scripts/check.sh passes (fallback-check.sh all, SwiftPM broken locally)

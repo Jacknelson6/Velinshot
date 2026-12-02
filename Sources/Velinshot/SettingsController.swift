@@ -1,9 +1,11 @@
 import AppKit
 import ServiceManagement
+import VelinshotCore
 
 final class SettingsController: NSWindowController,NSTextFieldDelegate {
     private let shortcuts: GlobalShortcuts
     private let updater: UpdaterController?
+    private let preferences: AppSettings
     private var updateObserver:NSObjectProtocol?
     private var updateCheck:NSButton?
     private var updateNow:NSButton?
@@ -12,11 +14,14 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
     private var permissionLabel = Brand.label("",size:11)
     private var captureRecorder: ShortcutRecorder!
     private var copyRecorder: ShortcutRecorder!
+    private var editorRows:[EditorAction:(recorder:KeyRecorder,also:NSTextField,notice:NSStackView,message:NSTextField,swap:NSButton,cancel:NSButton)] = [:]
+    /// A key chosen for an action that another action already uses, waiting for Swap or Cancel.
+    private(set) var pendingSwap:(key:EditorKey,action:EditorAction)?
     private var loginButton: NSButton!
     var onClose: (() -> Void)?
     var onRefresh: (() -> Void)?
-    init(shortcuts:GlobalShortcuts,updater:UpdaterController? = nil) {
-        self.shortcuts = shortcuts;self.updater = updater
+    init(shortcuts:GlobalShortcuts,updater:UpdaterController? = nil,preferences:AppSettings = .shared) {
+        self.shortcuts = shortcuts;self.updater = updater;self.preferences = preferences
         let window = NSWindow(contentRect:CGRect(x:0,y:0,width:520,height:660),styleMask:[.titled,.closable],backing:.buffered,defer:false)
         window.title = "Velinshot Settings";window.isReleasedWhenClosed = false
         super.init(window:window)
@@ -34,7 +39,8 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
     func refresh() {
         errorLabel.stringValue = [shortcuts.captureError,shortcuts.quickCopyError].compactMap{$0}.joined(separator:"\n")
         errorLabel.isHidden = errorLabel.stringValue.isEmpty
-        captureRecorder?.shortcut = AppSettings.shared.captureShortcut;copyRecorder?.shortcut = AppSettings.shared.quickCopyShortcut
+        captureRecorder?.shortcut = preferences.captureShortcut;copyRecorder?.shortcut = preferences.quickCopyShortcut
+        refreshEditorRows()
         permissionLabel.stringValue = CGPreflightScreenCaptureAccess() ? "Screen capture access is enabled." : "This app copy needs capture access. If the macOS switch is already on, remove its entry and add this copy again."
         loginButton?.state = SMAppService.mainApp.status == .enabled ? .on : .off
         refreshUpdates()
@@ -42,6 +48,7 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
     }
     private func build() {
         guard let root = window?.contentView else { return }
+        let preferences = self.preferences
         let scroll = NSScrollView();scroll.hasVerticalScroller = true;scroll.autohidesScrollers = true;scroll.drawsBackground = false
         root.addSubview(scroll);scroll.pin(to:root)
         let document = FlippedView();document.translatesAutoresizingMaskIntoConstraints = false;scroll.documentView = document
@@ -52,20 +59,31 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
         func add(_ view:NSView) { stack.addArrangedSubview(view);view.translatesAutoresizingMaskIntoConstraints = false;view.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true }
         add(Brand.label("Make it feel like yours.",size:22,weight:.semibold))
         add(Brand.label("Fast capture, quiet defaults, everything on your Mac.",size:12))
-        add(section("Keyboard shortcuts"))
-        captureRecorder = ShortcutRecorder(shortcut:AppSettings.shared.captureShortcut) { [weak self] value in AppSettings.shared.captureShortcut = value;self?.refresh() }
-        copyRecorder = ShortcutRecorder(shortcut:AppSettings.shared.quickCopyShortcut) { [weak self] value in AppSettings.shared.quickCopyShortcut = value;self?.refresh() }
-        for recorder in [captureRecorder!,copyRecorder!] {
+        add(section("Shortcuts"))
+        add(subheading("Global, in any app"))
+        captureRecorder = ShortcutRecorder(shortcut:preferences.captureShortcut) { [weak self] value in self?.preferences.captureShortcut = value;self?.refresh() }
+        copyRecorder = ShortcutRecorder(shortcut:preferences.quickCopyShortcut) { [weak self] value in self?.preferences.quickCopyShortcut = value;self?.refresh() }
+        captureRecorder.identifier = .init("shortcut.global.capture");copyRecorder.identifier = .init("shortcut.global.quick-copy")
+        add(row("Capture and edit",control:captureRecorder));add(row("Capture and copy",control:copyRecorder))
+        errorLabel.textColor = .systemOrange;errorLabel.maximumNumberOfLines = 4;errorLabel.lineBreakMode = .byWordWrapping;add(errorLabel)
+        let retry = ActionButton(title:"Retry shortcuts") { [weak self] in self?.shortcuts.refresh();self?.refresh() }
+        let fallback = ActionButton(title:"Use ⌘⇧2 for capture") { [weak self] in self?.preferences.captureShortcut = .fallback;self?.refresh() }
+        let restore = ActionButton(title:"Use ⌘4") { [weak self] in self?.preferences.captureShortcut = .capture;self?.refresh() }
+        add(NSStackView(views:[retry,restore,fallback]))
+        add(subheading("Editor"))
+        let editorNote = Brand.label("Work while a screenshot is open. Standard macOS keys such as ⌘Z, Esc, Delete and Tab stay fixed.",size:11)
+        editorNote.maximumNumberOfLines = 2;editorNote.lineBreakMode = .byWordWrapping;editorNote.textColor = .secondaryLabelColor;add(editorNote)
+        let order:[EditorAction] = [.select,.arrow,.rectangle,.text,.highlighter,.redact,.crop,.pen,.line,.ellipse,.number,.blur,.copy,.save]
+        for action in order { add(editorRow(action)) }
+        var recorders:[KeyRecorder] = [captureRecorder,copyRecorder];recorders += editorRows.values.map(\.recorder)
+        for recorder in recorders {
             recorder.onRecordingChange = { [weak self] recording in
                 if recording { self?.shortcuts.suspend() } else { self?.shortcuts.resume();self?.refresh() }
             }
         }
-        add(row("Capture and edit",control:captureRecorder));add(row("Capture and copy",control:copyRecorder))
-        errorLabel.textColor = .systemOrange;errorLabel.maximumNumberOfLines = 4;errorLabel.lineBreakMode = .byWordWrapping;add(errorLabel)
-        let retry = ActionButton(title:"Retry shortcuts") { [weak self] in self?.shortcuts.refresh();self?.refresh() }
-        let fallback = ActionButton(title:"Use ⌘⇧2 for capture") { [weak self] in AppSettings.shared.captureShortcut = .fallback;self?.refresh() }
-        let restore = ActionButton(title:"Use ⌘4") { [weak self] in AppSettings.shared.captureShortcut = .capture;self?.refresh() }
-        add(NSStackView(views:[retry,restore,fallback]))
+        let restoreAll = ActionButton(title:"Restore defaults") { [weak self] in self?.restoreDefaultShortcuts() }
+        restoreAll.identifier = .init("shortcut.restore-defaults");restoreAll.setAccessibilityLabel("Restore default shortcuts");add(restoreAll)
+        refreshEditorRows()
         add(section("Screen capture"))
         permissionLabel.maximumNumberOfLines = 3;permissionLabel.lineBreakMode = .byWordWrapping;permissionLabel.textColor = .secondaryLabelColor;add(permissionLabel)
         let permission = ActionButton(title:"Request capture access…") { [weak self] in
@@ -78,11 +96,11 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
         add(NSStackView(views:[permission,openSettings]))
         add(ActionButton(title:"Show This App in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) })
         add(section("Workflow"))
-        add(check("Close screenshot after copying",value:AppSettings.shared.closeAfterCopy){AppSettings.shared.closeAfterCopy = $0})
-        add(check("Hide Velinshot windows while capturing",value:AppSettings.shared.hideDuringCapture){AppSettings.shared.hideDuringCapture = $0})
-        add(check("Hide Dock icon when the last window closes",value:AppSettings.shared.hideDockWhenClosed){AppSettings.shared.hideDockWhenClosed = $0})
-        add(check("Play a sound after copying or saving",value:AppSettings.shared.sound){AppSettings.shared.sound = $0})
-        add(check("Show welcome window when opening the app",value:AppSettings.shared.showWelcome){AppSettings.shared.showWelcome = $0})
+        add(check("Close screenshot after copying",value:preferences.closeAfterCopy){preferences.closeAfterCopy = $0})
+        add(check("Hide Velinshot windows while capturing",value:preferences.hideDuringCapture){preferences.hideDuringCapture = $0})
+        add(check("Hide Dock icon when the last window closes",value:preferences.hideDockWhenClosed){preferences.hideDockWhenClosed = $0})
+        add(check("Play a sound after copying or saving",value:preferences.sound){preferences.sound = $0})
+        add(check("Show welcome window when opening the app",value:preferences.showWelcome){preferences.showWelcome = $0})
         loginButton = check("Launch at login",value:SMAppService.mainApp.status == .enabled) { [weak self] enabled in
             Task { @MainActor in
                 do {
@@ -103,26 +121,90 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
         let updateDescription = Brand.label("",size:11);updateDescription.maximumNumberOfLines = 4;updateDescription.lineBreakMode = .byWordWrapping;updateDescription.textColor = .secondaryLabelColor
         updateNote = updateDescription;add(updateDescription)
         add(section("Files & history"))
-        add(check("Compress to JPEG by default",value:AppSettings.shared.jpegByDefault){AppSettings.shared.jpegByDefault = $0})
-        add(check("Keep editable screenshot history on this Mac",value:AppSettings.shared.historyEnabled){AppSettings.shared.historyEnabled = $0})
+        add(check("Compress to JPEG by default",value:preferences.jpegByDefault){preferences.jpegByDefault = $0})
+        add(check("Keep editable screenshot history on this Mac",value:preferences.historyEnabled){preferences.historyEnabled = $0})
         let historyNote = Brand.label("History is off by default. When enabled, keep at most 50 captures or 250 MB. Clear it from the History window.",size:11)
         historyNote.maximumNumberOfLines = 3;historyNote.lineBreakMode = .byWordWrapping;historyNote.textColor = .secondaryLabelColor;add(historyNote)
-        let name = NSTextField(string:AppSettings.shared.filename);name.target = self;name.action = #selector(filenameChanged);name.delegate = self;name.identifier = .init("filename-prefix");name.setAccessibilityLabel("Default screenshot filename");add(row("Filename prefix",control:name))
+        let name = NSTextField(string:preferences.filename);name.target = self;name.action = #selector(filenameChanged);name.delegate = self;name.identifier = .init("filename-prefix");name.setAccessibilityLabel("Default screenshot filename");add(row("Filename prefix",control:name))
         let directory = ActionButton(title:"Choose default save folder…",symbol:"folder") { [weak self] in
-            let panel = NSOpenPanel();panel.canChooseDirectories = true;panel.canChooseFiles = false;panel.directoryURL = AppSettings.shared.directory
-            if panel.runModal() == .OK,let url = panel.url { AppSettings.shared.directory = url;self?.refresh() }
+            let panel = NSOpenPanel();panel.canChooseDirectories = true;panel.canChooseFiles = false;panel.directoryURL = preferences.directory
+            if panel.runModal() == .OK,let url = panel.url { preferences.directory = url;self?.refresh() }
         };add(directory)
         let historyDirectory = ActionButton(title:"Choose history folder…",symbol:"clock.arrow.circlepath") { [weak self] in
             let panel = NSOpenPanel();panel.canChooseDirectories = true;panel.canChooseFiles = false
             panel.message = "Velinshot creates its own Velinshot History folder inside your selection. Existing history stays in its current folder."
-            panel.directoryURL = AppSettings.shared.historyDirectory.deletingLastPathComponent()
+            panel.directoryURL = preferences.historyDirectory.deletingLastPathComponent()
             if panel.runModal() == .OK,let url = panel.url {
-                AppSettings.shared.historyDirectory = url.appendingPathComponent("Velinshot History",isDirectory:true)
+                preferences.historyDirectory = url.appendingPathComponent("Velinshot History",isDirectory:true)
                 self?.refresh()
             }
         };add(historyDirectory)
         let note = Brand.label("Free. No accounts, uploads, analytics or watermark. Capture permissions are controlled by macOS.",size:11)
         note.maximumNumberOfLines = 3;note.lineBreakMode = .byWordWrapping;note.textColor = .secondaryLabelColor;add(note)
+    }
+    private func refreshEditorRows() {
+        let map = preferences.editorShortcuts
+        for (action,row) in editorRows {
+            let keys = map.keys(for:action)
+            row.recorder.label = keys.first?.display ?? "Not set"
+            row.also.stringValue = keys.count > 1 ? "also "+keys.dropFirst().map(\.display).joined(separator:", ") : ""
+        }
+    }
+    private func editorRow(_ action:EditorAction) -> NSView {
+        let recorder = KeyRecorder(label:"")
+        recorder.identifier = .init("shortcut.editor.\(action.rawValue)");recorder.setAccessibilityLabel("Editor shortcut for \(action.name)")
+        recorder.onEvent = { [weak self] event in
+            let key = EditorKey(event:event)
+            guard !key.key.isEmpty,!key.key.unicodeScalars.contains(where:{(0xF700...0xF8FF).contains($0.value)}) else { return "Use a letter, number or symbol" }
+            self?.choose(key,for:action);return nil
+        }
+        let also = Brand.label("",size:11);also.textColor = .secondaryLabelColor
+        let control = NSStackView(views:[recorder,also]);control.spacing = 8;control.alignment = .centerY
+        recorder.widthAnchor.constraint(equalToConstant:110).isActive = true
+        let message = Brand.label("",size:11);message.textColor = .systemOrange;message.maximumNumberOfLines = 2;message.lineBreakMode = .byWordWrapping
+        message.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        let swap = ActionButton(title:"Swap") { [weak self] in self?.confirmSwap() }
+        let cancel = ActionButton(title:"Cancel") { [weak self] in self?.cancelSwap() }
+        let notice = NSStackView(views:[message,swap,cancel]);notice.spacing = 8;notice.alignment = .centerY;notice.isHidden = true
+        notice.identifier = .init("shortcut.notice.\(action.rawValue)")
+        editorRows[action] = (recorder,also,notice,message,swap,cancel)
+        let group = NSStackView(views:[row(action.name,control:control),notice]);group.orientation = .vertical;group.alignment = .leading;group.spacing = 6
+        for view in group.arrangedSubviews { view.widthAnchor.constraint(equalTo:group.widthAnchor).isActive = true }
+        return group
+    }
+    /// Makes `key` the primary Editor shortcut for `action`. A clash waits for Swap or Cancel; a fixed macOS key is refused.
+    func choose(_ key:EditorKey,for action:EditorAction) {
+        var map = preferences.editorShortcuts
+        hideNotice()
+        do {
+            try map.assign(key,to:action,replacing:map.keys(for:action).first)
+            preferences.editorShortcuts = map;refresh()
+        } catch EditorShortcutError.clash(let other) {
+            pendingSwap = (key,action)
+            showNotice(for:action,"\(key.display) is already used by \(other.name).",offerSwap:true)
+        } catch {
+            let command = map.fixedCommand(for:key).map { " for \($0.name)" } ?? ""
+            showNotice(for:action,"\(key.display) is a fixed macOS key\(command) and cannot be used.",offerSwap:false)
+        }
+    }
+    func confirmSwap() {
+        guard let pending = pendingSwap else { return }
+        var map = preferences.editorShortcuts
+        map.swap(pending.key,to:pending.action,replacing:map.keys(for:pending.action).first)
+        preferences.editorShortcuts = map;hideNotice();refresh()
+    }
+    func cancelSwap() { hideNotice();refresh() }
+    func restoreDefaultShortcuts() {
+        preferences.captureShortcut = .capture;preferences.quickCopyShortcut = .quickCopy;preferences.editorShortcuts = EditorShortcutMap()
+        hideNotice();refresh()
+    }
+    private func showNotice(for action:EditorAction,_ text:String,offerSwap:Bool) {
+        guard let row = editorRows[action] else { return }
+        row.message.stringValue = text;row.swap.isHidden = !offerSwap;row.cancel.isHidden = !offerSwap;row.notice.isHidden = false
+    }
+    private func hideNotice() { pendingSwap = nil;for row in editorRows.values { row.notice.isHidden = true } }
+    private func subheading(_ title:String) -> NSView {
+        let label = Brand.label(title,size:12,weight:.medium);label.textColor = .secondaryLabelColor;return label
     }
     private func refreshUpdates() {
         updateCheck?.state = updater?.automaticallyChecksForUpdates == true ? .on : .off
@@ -144,8 +226,8 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
     private func check(_ title:String,value:Bool,onChange:@escaping(Bool)->Void) -> NSButton {
         let button = CheckButton(title:title,value:value,onChange:onChange);button.font = .systemFont(ofSize:12);return button
     }
-    @objc private func filenameChanged(_ sender:NSTextField) { AppSettings.shared.filename = sender.stringValue }
-    func controlTextDidChange(_ notification:Notification) { if let field = notification.object as? NSTextField,field.identifier?.rawValue == "filename-prefix" { AppSettings.shared.filename = field.stringValue } }
+    @objc private func filenameChanged(_ sender:NSTextField) { preferences.filename = sender.stringValue }
+    func controlTextDidChange(_ notification:Notification) { if let field = notification.object as? NSTextField,field.identifier?.rawValue == "filename-prefix" { preferences.filename = field.stringValue } }
     private func show(_ error:Error) { let alert = NSAlert(error:error);if let window { alert.beginSheetModal(for:window) } }
 }
 
@@ -159,38 +241,73 @@ final class CheckButton: NSButton {
     @objc private func toggle() { onChange(state == .on) }
 }
 
-final class ShortcutRecorder: NSButton {
-    var shortcut:AppShortcut { didSet { if !recording { title = shortcut.display } } }
+/// A button that records the next key press. `onEvent` takes the press and returns nil, or returns a prompt to keep recording. Esc cancels.
+class KeyRecorder: NSButton {
+    var label:String { didSet { if !recording { title = label } } }
+    var onEvent:((NSEvent)->String?)?
+    var onRecordingChange:((Bool)->Void)?
     private var monitor:Any?
     private var windowObserver:NSObjectProtocol?
-    private var recording = false
-    private let onChange:(AppShortcut)->Void
-    var onRecordingChange:((Bool)->Void)?
-    init(shortcut:AppShortcut,onChange:@escaping(AppShortcut)->Void) {
-        self.shortcut = shortcut;self.onChange = onChange
-        super.init(frame:.zero);title = shortcut.display;bezelStyle = .rounded;target = self;action = #selector(record)
+    private(set) var recording = false
+    init(label:String) {
+        self.label = label
+        super.init(frame:.zero);title = label;bezelStyle = .rounded;target = self;action = #selector(record)
         setAccessibilityLabel("Record keyboard shortcut")
     }
     required init?(coder:NSCoder) { fatalError("init(coder:) is unavailable") }
     deinit { if let monitor { NSEvent.removeMonitor(monitor) };if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) } }
     @objc private func record() {
         if recording { stop();return }
-        recording = true;title = "Press shortcut… Esc to cancel"
+        recording = true;title = "Press a key… Esc cancels"
         onRecordingChange?(true)
         windowObserver = NotificationCenter.default.addObserver(forName:NSWindow.didResignKeyNotification,object:window,queue:.main) { [weak self] _ in self?.stop() }
-        monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
-            guard let self else { return event }
-            if event.keyCode == 53 { self.stop();return nil }
-            guard let value = AppShortcut(event:event) else { self.title = "Include ⌘ or ⌃";return nil }
-            self.shortcut = value;self.stop();self.onChange(value);return nil
-        }
+        monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in self?.receive(event);return self == nil ? event : nil }
+    }
+    /// Handles one key press while recording.
+    func receive(_ event:NSEvent) {
+        guard recording else { return }
+        if event.keyCode == 53 { stop();return }
+        if let prompt = onEvent?(event) { title = prompt } else { stop() }
     }
     private func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) };monitor = nil
         if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) };windowObserver = nil
         let wasRecording = recording
-        recording = false;title = shortcut.display
+        recording = false;title = label
         if wasRecording { onRecordingChange?(false) }
     }
     override func viewWillMove(toWindow newWindow:NSWindow?) { if newWindow == nil { stop() };super.viewWillMove(toWindow:newWindow) }
+}
+
+/// Records a Global shortcut, which must include ⌘ or ⌃.
+final class ShortcutRecorder: KeyRecorder {
+    var shortcut:AppShortcut { didSet { label = shortcut.display } }
+    init(shortcut:AppShortcut,onChange:@escaping(AppShortcut)->Void) {
+        self.shortcut = shortcut
+        super.init(label:shortcut.display)
+        onEvent = { [weak self] event in
+            guard let value = AppShortcut(event:event) else { return "Include ⌘ or ⌃" }
+            self?.shortcut = value;onChange(value);return nil
+        }
+    }
+    required init?(coder:NSCoder) { fatalError("init(coder:) is unavailable") }
+}
+
+extension FixedEditorCommand {
+    var name:String {
+        switch self {
+        case .undo:return "Undo"
+        case .redo:return "Redo"
+        case .open:return "Open"
+        case .paste:return "Paste"
+        case .selectAll:return "Select All"
+        case .zoomIn:return "Zoom In"
+        case .zoomOut:return "Zoom Out"
+        case .zoomToFit:return "Fit to Preview"
+        case .cancel:return "Cancel"
+        case .deleteSelection:return "Delete"
+        case .nextMark:return "Next mark"
+        case .inspectorSection(let index):return "inspector section \(index+1)"
+        }
+    }
 }

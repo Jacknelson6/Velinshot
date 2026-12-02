@@ -19,26 +19,44 @@ enum EditorTool: String, CaseIterable {
         case .line: return "line.diagonal"
         }
     }
-    var title: String {
+    var name: String {
         switch self {
-        case .select: return "Select and move (V)"
-        case .pen: return "Draw (D)"
-        case .arrow: return "Arrow (A)"
-        case .rectangle: return "Rectangle (R)"
-        case .ellipse: return "Ellipse (E)"
-        case .text: return "Text (T)"
-        case .highlighter: return "Highlight (H)"
-        case .blur: return "Blur (B)"
-        case .redact: return "Redact (K)"
-        case .number: return "Number (N)"
-        case .crop: return "Crop (X)"
-        case .line: return "Line (L)"
+        case .select: return "Select and move"
+        case .pen: return "Draw"
+        case .arrow: return "Arrow"
+        case .rectangle: return "Rectangle"
+        case .ellipse: return "Ellipse"
+        case .text: return "Text"
+        case .highlighter: return "Highlight"
+        case .blur: return "Blur"
+        case .redact: return "Redact"
+        case .number: return "Number"
+        case .crop: return "Crop"
+        case .line: return "Line"
         }
     }
+    var action: EditorAction { EditorAction(rawValue: rawValue)! }
+    /// The tool's name with its current primary Editor shortcut, such as "Arrow (A)".
+    func title(in map: EditorShortcutMap) -> String {
+        guard let key = map.keys(for: action).first else { return name }
+        return "\(name) (\(key.display))"
+    }
+    /// The title under the default Editor shortcuts.
+    var title: String { title(in: EditorShortcutMap()) }
     var annotationKind: AnnotationKind? {
         switch self {
         case .select, .crop: return nil
         default: return AnnotationKind(rawValue: rawValue)
+        }
+    }
+}
+
+extension EditorAction {
+    var name: String {
+        switch self {
+        case .copy: return "Copy"
+        case .save: return "Save"
+        default: return EditorTool(rawValue: rawValue)?.name ?? rawValue.capitalized
         }
     }
 }
