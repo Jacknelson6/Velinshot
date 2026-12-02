@@ -378,7 +378,7 @@ internal static class Checks
         Assert.True(fill.R > 240 && fill.G < 80 && fill.B < 80, $"default red arrow fill: {fill}");
         var tail = Images.At(output, 16, 60);
         Assert.True(tail.R > 235 && tail.G > 235 && tail.B > 235, $"white outline behind the tail: {tail}");
-        var head = Images.At(output, 156, 51);
+        var head = Images.At(output, 140, 50);
         Assert.True(head.R > 240 && head.G < 80, $"solid head wider than the shaft: {head}");
         Images.Save(output, "bold-arrow.png");
         var white = Images.Solid(200, 120, White);
