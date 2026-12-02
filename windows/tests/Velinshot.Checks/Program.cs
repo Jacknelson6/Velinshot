@@ -372,7 +372,7 @@ internal static class Checks
         var gray = new Px(128, 128, 128, 255);
         var source = Images.Solid(200, 120, gray);
         var state = Plain();
-        state.Annotations.Add(new Annotation(AnnotationKind.Arrow, new[] { new Point(20, 60), new Point(180, 60) }, null, 6));
+        state.Annotations.Add(new Annotation(AnnotationKind.Arrow, new[] { new Point(20, 60), new Point(180, 60) }, null, MarkupStyle.ArrowWidths[0]));
         var output = CanvasRenderer.Render(source, state);
         var fill = Images.At(output, 100, 60);
         Assert.True(fill.R > 240 && fill.G < 80 && fill.B < 80, $"default red arrow fill: {fill}");
