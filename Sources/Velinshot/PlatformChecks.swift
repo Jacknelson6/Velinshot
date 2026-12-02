@@ -213,6 +213,7 @@ enum PlatformChecks {
         count += try ShortcutSettingsChecks.run(directory:directory)
         count += try SharperOutputChecks.run(directory:directory)
         count += try HomeChecks.run(directory:directory)
+        count += try MemoryChecks.run(directory:directory)
         print("\(count) platform integration checks passed in isolated settings and hidden native views.")
         return count
     }

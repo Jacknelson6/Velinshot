@@ -281,3 +281,83 @@ public struct PresetStore {
         }
     }
 }
+
+/// The screenshot behind Reopen Closed Screenshot: its edits, title and true-size scale, plus where it lives in history.
+public struct ClosedScreenshot: Codable, Equatable, Sendable {
+    public var state: EditState
+    public var title: String
+    /// Pixels per on-screen point of the source (2 for Retina).
+    public var scale: Double
+    public var historyEntry: HistoryEntry?
+    public var historyDirectory: URL?
+
+    public init(state: EditState, title: String, scale: Double, historyEntry: HistoryEntry? = nil, historyDirectory: URL? = nil) {
+        self.state = state
+        self.title = title
+        self.scale = scale
+        self.historyEntry = historyEntry
+        self.historyDirectory = historyDirectory
+    }
+
+    public var pointScale: CGFloat { scale.isFinite && scale >= 1 && scale <= 8 ? CGFloat(scale) : 1 }
+}
+
+/// Keeps the last closed screenshot in one file instead of in memory, so closing the last Editor frees its pixels.
+/// The file holds a short header, the JSON description and a full-resolution PNG, written in one atomic step;
+/// a newer close replaces it.
+public struct ClosedScreenshotStore {
+    public let fileURL: URL
+    private static let magic = Data("VLSCLOSE".utf8)
+    private static let maximumDescriptionBytes = 64_000_000
+
+    public init(fileURL: URL) { self.fileURL = fileURL.standardizedFileURL }
+
+    public func save(image: CGImage, screenshot: ClosedScreenshot) throws {
+        _ = try CanvasRenderer.layout(sourceSize: CGSize(width: image.width, height: image.height), state: screenshot.state)
+        let description = try JSONEncoder().encode(Stored(screenshot: screenshot, width: image.width, height: image.height))
+        let png = try ImageExporter.data(image: image, format: .png)
+        guard description.count <= Self.maximumDescriptionBytes, png.count <= ImageLoader.maximumEncodedBytes else {
+            throw VelinshotError.corruptHistory("This screenshot is too large to keep for reopening.")
+        }
+        var data = Self.magic
+        data.append(Self.bytes(UInt32(description.count))); data.append(Self.bytes(UInt32(png.count)))
+        data.append(description); data.append(png)
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: fileURL, options: .atomic)
+    }
+
+    /// Nil when nothing was closed. A damaged file throws so the caller can discard it.
+    public func load() throws -> (image: CGImage, screenshot: ClosedScreenshot)? {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        do {
+            let values = try fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+            let limit = 16 + Self.maximumDescriptionBytes + ImageLoader.maximumEncodedBytes
+            guard values.isRegularFile == true, values.isSymbolicLink != true, (values.fileSize ?? 0) <= limit else { throw VelinshotError.invalidHistoryPath }
+            let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
+            guard data.count >= 16, data.prefix(8) == Self.magic else { throw VelinshotError.invalidHistoryPath }
+            let descriptionCount = Int(Self.number(data, at: 8)), pngCount = Int(Self.number(data, at: 12))
+            guard descriptionCount <= Self.maximumDescriptionBytes, data.count == 16 + descriptionCount + pngCount else { throw VelinshotError.invalidHistoryPath }
+            let start = data.startIndex + 16
+            let stored = try JSONDecoder().decode(Stored.self, from: data.subdata(in: start..<start + descriptionCount))
+            let image = try ImageLoader.load(data: data.subdata(in: start + descriptionCount..<data.endIndex))
+            guard image.width == stored.width, image.height == stored.height else { throw VelinshotError.invalidHistoryPath }
+            _ = try CanvasRenderer.layout(sourceSize: CGSize(width: image.width, height: image.height), state: stored.screenshot.state)
+            return (image, stored.screenshot)
+        } catch {
+            throw VelinshotError.corruptHistory("The closed screenshot is damaged and cannot be reopened.")
+        }
+    }
+
+    public func clear() { try? FileManager.default.removeItem(at: fileURL) }
+
+    private struct Stored: Codable {
+        var screenshot: ClosedScreenshot
+        var width: Int
+        var height: Int
+    }
+
+    private static func bytes(_ value: UInt32) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
+    private static func number(_ data: Data, at offset: Int) -> UInt32 {
+        data.subdata(in: data.startIndex + offset..<data.startIndex + offset + 4).reduce(0) { $0 << 8 | UInt32($1) }
+    }
+}

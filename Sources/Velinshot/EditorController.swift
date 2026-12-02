@@ -168,8 +168,10 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         persistHistory()
         userIsClosing = true
         analysisWork.cancel();backgroundWork.cancel()
-        infoWindow?.close()
+        infoWindow?.close();sharePicker = nil
         onClose?()
+        // Nothing can undo into a closed Editor; dropping the stacks frees every captured state at once.
+        editorUndo.removeAllActions(withTarget:self);editorUndo.removeAllActions();fieldUndo.removeAllActions()
     }
     func windowDidResignKey(_ notification:Notification) { canvas.finishPointerGesture() }
     private func buildInterface() {

@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] Editor close releases all image buffers (in-app check)
-- [ ] Closed screenshot store on disk: write, read back, replace (Core tests)
-- [ ] Reopen closed screenshot still works
-- [ ] Measurement script committed; before and after numbers in performance notes
-- [ ] scripts/check.sh passes
+- [x] Editor close releases all image buffers (in-app check)
+- [x] Closed screenshot store on disk: write, read back, replace (Core tests)
+- [x] Reopen closed screenshot still works
+- [x] Measurement script committed; before and after numbers in performance notes
+- [x] scripts/check.sh passes (fallback-check.sh all, SwiftPM broken locally)
