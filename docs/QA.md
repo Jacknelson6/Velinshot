@@ -4,7 +4,7 @@ This is a prerelease. Automated checks, native editing, live capture and cross-a
 
 ## Current preview
 
-The [current Mac preview](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.5) adds Home, custom shortcuts, sharper output, full Balance and lower idle memory. The Mac download targets Apple Silicon and macOS 14 or later. [Build metadata](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.5/BUILD-INFO.json) records its exact source revision, executable hash, architecture and signing status. [Archive checksums](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.5/SHA256SUMS.txt) cover the Mac ZIP, disk image and metadata. The Windows download remains [preview 3](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.3), with [Windows validation](../windows/docs/QA.md) recorded separately.
+The [current Mac preview](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.4) fixes capture selection over full-screen apps. The Mac download targets Apple Silicon and macOS 14 or later. [Build metadata](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.4/BUILD-INFO.json) records its exact source revision, executable hash, architecture and signing status. [Archive checksums](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.4/SHA256SUMS.txt) cover the Mac ZIP, disk image and metadata. The Windows download remains [preview 3](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.3), with [Windows validation](../windows/docs/QA.md) recorded separately.
 
 The preview is ad-hoc signed without Developer ID or notarization. The development Mac currently has no valid Developer ID signing identity. Installation to Applications keeps the path stable but does not remove Gatekeeper's first-launch approval. Screen Recording consent is separate and belongs to the installed app's signature. See [installation](../README.md#download-and-open), [capture access](USAGE.md#capture-access) and the [trusted-signing workflow](../CONTRIBUTING.md#signing-and-notarization).
 
@@ -14,17 +14,11 @@ Regression coverage includes multi-display geometry, capture-session state, inac
 
 | Environment | Result |
 |---|---|
-| Local Apple Silicon, Swift 6.3.3, Command Line Tools | 171 core scenarios through the native assertion fallback, zero failures, 34 Python publication/security checks and 722 native integration checks passed |
+| Local Apple Silicon, Swift 6.3.2, Command Line Tools | 130 core scenarios through the native assertion fallback, zero failures, 34 Python publication/security checks and 575 native integration checks passed |
 | Native bundle | Optimized compilation, strict ad-hoc signature, stable identity, embedded Sparkle 2.10.1 and nested framework/helper linkage passed |
 | Installer, private temporary fixture | Running-app refusal, previous-app backup and restoration after a controlled final-verification failure passed |
 
 The added editor checks exercise common and secondary tools, all letter shortcuts, moved menu actions, text focus, real crop/reset and selected Blur strength, plus default/minimum-size layout and expanded-inspector access in light and dark appearances. Capture checks cover synthetic display geometry, hidden overlay first-mouse behavior and guarded session state. Physical capture and cross-app receipt remain separate checks below.
-
-## Preview 5 checks
-
-Core scenarios cover the Editor shortcut map, arrow and text style and Size steps, PNG default, clipboard point size, mixed-scale capture geometry and full Balance against a brute-force oracle. In-app checks cover Home, the Shortcuts section layout, sharper output, memory release after closing Editors and the closed-screenshot file permissions. GitHub CI passed the native gate and the Windows build and checks. Idle memory after the last window closes fell from 72.4 to 65.3 MiB ([performance](PERFORMANCE.md)).
-
-Not yet checked by hand: a two-monitor capture with mixed Retina scale, and pasting copies into other apps. The light, dark and tinted icon needs Xcode 26 to compile, so this build ships AppIcon.icns only.
 
 ## Preview 4 full-screen capture checks
 
