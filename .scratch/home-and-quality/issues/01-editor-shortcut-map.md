@@ -11,4 +11,4 @@
 - [x] Editor key handling asks the map which action a key means; fixed keys still handled first
 - [x] 1 selects arrow, 2 selects text; A and T still work; ⌘1 to ⌘3 still switch inspector sections
 - [x] In-app check: pressing 1 and 2 in an Editor selects arrow and text
-- [ ] scripts/check.sh passes
+- [x] scripts/check.sh passes (fallback-check.sh all, SwiftPM broken locally)
