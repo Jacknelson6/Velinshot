@@ -46,13 +46,13 @@ enum ImageWorkChecks {
 
         let source = try DemoFixture.make()
         var rejectedMainThread = false
-        do { _ = try DocumentPreparation.prepare(.image(source),style:CanvasStyle(),title:"Mis-scheduled fixture",ticket:ImageWorkTicket()) }
+        do { _ = try DocumentPreparation.prepare(.image(source,scale:1),style:CanvasStyle(),title:"Mis-scheduled fixture",ticket:ImageWorkTicket()) }
         catch { rejectedMainThread = true }
         try check(rejectedMainThread,"a mis-scheduled load reports an error instead of terminating the app")
         final class PreparationBox { var result:Result<PreparedDocument,Error>? }
         let box = PreparationBox(),finished = DispatchSemaphore(value:0)
         ImageWork.queue.async {
-            box.result = Result { try DocumentPreparation.prepare(.image(source),style:CanvasStyle(autoBalance:false),title:"Worker fixture",ticket:ImageWorkTicket()) }
+            box.result = Result { try DocumentPreparation.prepare(.image(source,scale:1),style:CanvasStyle(autoBalance:false),title:"Worker fixture",ticket:ImageWorkTicket()) }
             finished.signal()
         }
         guard finished.wait(timeout:.now()+10) == .success,let result = box.result else { throw VelinshotError.invalidImage("Source worker did not finish its bounded check.") }

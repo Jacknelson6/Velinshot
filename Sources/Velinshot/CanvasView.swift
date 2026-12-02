@@ -19,26 +19,44 @@ enum EditorTool: String, CaseIterable {
         case .line: return "line.diagonal"
         }
     }
-    var title: String {
+    var name: String {
         switch self {
-        case .select: return "Select and move (V)"
-        case .pen: return "Draw (D)"
-        case .arrow: return "Arrow (A)"
-        case .rectangle: return "Rectangle (R)"
-        case .ellipse: return "Ellipse (E)"
-        case .text: return "Text (T)"
-        case .highlighter: return "Highlight (H)"
-        case .blur: return "Blur (B)"
-        case .redact: return "Redact (K)"
-        case .number: return "Number (N)"
-        case .crop: return "Crop (X)"
-        case .line: return "Line (L)"
+        case .select: return "Select and move"
+        case .pen: return "Draw"
+        case .arrow: return "Arrow"
+        case .rectangle: return "Rectangle"
+        case .ellipse: return "Ellipse"
+        case .text: return "Text"
+        case .highlighter: return "Highlight"
+        case .blur: return "Blur"
+        case .redact: return "Redact"
+        case .number: return "Number"
+        case .crop: return "Crop"
+        case .line: return "Line"
         }
     }
+    var action: EditorAction { EditorAction(rawValue: rawValue)! }
+    /// The tool's name with its current primary Editor shortcut, such as "Arrow (A)".
+    func title(in map: EditorShortcutMap) -> String {
+        guard let key = map.keys(for: action).first else { return name }
+        return "\(name) (\(key.display))"
+    }
+    /// The title under the default Editor shortcuts.
+    var title: String { title(in: EditorShortcutMap()) }
     var annotationKind: AnnotationKind? {
         switch self {
         case .select, .crop: return nil
         default: return AnnotationKind(rawValue: rawValue)
+        }
+    }
+}
+
+extension EditorAction {
+    var name: String {
+        switch self {
+        case .copy: return "Copy"
+        case .save: return "Save"
+        default: return EditorTool(rawValue: rawValue)?.name ?? rawValue.capitalized
         }
     }
 }
@@ -49,7 +67,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     var state: EditState { didSet { setAccessibilityValue("\(state.annotations.count) annotations");requestRender() } }
     var backgroundImage: CGImage? { didSet { requestRender() } }
     var tool: EditorTool = .select { didSet { if oldValue != tool { finishPointerGesture() };clearSelection(); window?.invalidateCursorRects(for: self) } }
-    var annotationColor = RGBA(hex: "#F05A6E")
+    var annotationColor = MarkupStyle.defaultColor
     var lineWidth: Double = 6
     var fontSize: Double = 36
     var onCommit: ((EditState, EditState) -> Void)?
@@ -79,6 +97,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var textAnnotationIndex:Int?
     private var zoom: CGFloat = 1
     private var panOffset = CGPoint.zero
+    private lazy var sizeToast:StudioToast = { let toast = StudioToast();addSubview(toast);return toast }()
 
     init(source: CGImage, state: EditState, preparedPreview:ImagePreview? = nil) {
         self.source = source; self.state = state;self.previewSource = PreviewSourceCache(source:source,prepared:preparedPreview)
@@ -183,11 +202,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             drawSelection(rect)
         }
         if let cropDraft { drawSelection(viewRect(cropDraft)) }
+        // Editor chrome only: the shared renderer never draws this box, so it can't reach copies or saves.
+        if let textField { drawSelection(textField.frame.insetBy(dx:-4,dy:-4),handles:false) }
     }
-    private func drawSelection(_ rect: CGRect) {
+    private func drawSelection(_ rect: CGRect,handles:Bool = true) {
         Brand.iris.setStroke()
         let path = NSBezierPath(rect: rect); path.lineWidth = 1.5
         path.setLineDash([5,3],count:2,phase:0); path.stroke()
+        guard handles else { return }
         for point in [rect.origin,CGPoint(x:rect.maxX,y:rect.minY),CGPoint(x:rect.minX,y:rect.maxY),CGPoint(x:rect.maxX,y:rect.maxY)] {
             NSColor.white.setFill(); let handle = NSBezierPath(ovalIn: CGRect(x:point.x-3,y:point.y-3,width:6,height:6));handle.fill();Brand.iris.setStroke();handle.stroke()
         }
@@ -195,12 +217,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func annotationBounds(_ annotation: Annotation) -> CGRect {
         guard let first = annotation.points.first else { return .zero }
         if annotation.kind == .text {
-            let size = (annotation.text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: annotation.fontSize,weight:.semibold)])
-            return CGRect(origin: first, size: size)
+            return CGRect(origin: first, size: MarkupStyle.textSize(annotation.text,fontSize:annotation.fontSize))
         }
         if annotation.kind == .number { return CGRect(x:first.x-annotation.fontSize/2,y:first.y-annotation.fontSize/2,width:annotation.fontSize,height:annotation.fontSize) }
         let xs = annotation.points.map(\.x), ys = annotation.points.map(\.y)
-        return CGRect(x: xs.min() ?? first.x, y: ys.min() ?? first.y, width: max(1,(xs.max() ?? first.x)-(xs.min() ?? first.x)),height:max(1,(ys.max() ?? first.y)-(ys.min() ?? first.y))).insetBy(dx: -annotation.lineWidth/2,dy:-annotation.lineWidth/2)
+        // An arrow head reaches one and a half widths either side of the shaft.
+        let reach = annotation.lineWidth * (annotation.kind == .arrow ? 1.5 : 0.5)
+        return CGRect(x: xs.min() ?? first.x, y: ys.min() ?? first.y, width: max(1,(xs.max() ?? first.x)-(xs.min() ?? first.x)),height:max(1,(ys.max() ?? first.y)-(ys.min() ?? first.y))).insetBy(dx: -reach,dy:-reach)
     }
     override func resetCursorRects() { addCursorRect(bounds,cursor: tool == .select ? .arrow : .crosshair) }
     override func keyDown(with event:NSEvent) {
@@ -322,9 +345,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field.font = .systemFont(ofSize:16,weight:.semibold)
         field.placeholderString = "Type, then press Return"
         field.delegate = self
-        field.isBezeled = true; field.bezelStyle = .roundedBezel
+        field.isBezeled = false; field.focusRingType = .none; field.drawsBackground = true
+        field.backgroundColor = NSColor.textBackgroundColor.withAlphaComponent(0.9)
         if let annotationIndex { field.stringValue = state.annotations[annotationIndex].text }
-        addSubview(field); textField = field; window?.makeFirstResponder(field)
+        addSubview(field); textField = field; window?.makeFirstResponder(field); needsDisplay = true
     }
     func finishText(cancel: Bool = false) {
         guard let field = textField else { return }
@@ -353,6 +377,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         cancelPointerGesture()
         guard let index = selectedIndex, state.annotations.indices.contains(index) else { return }
         let before = state; state.annotations.remove(at:index);clearSelection();onCommit?(before,state)
+    }
+    var selectedAnnotation:Annotation? { selectedIndex.flatMap { state.annotations.indices.contains($0) ? state.annotations[$0] : nil } }
+    /// The transient Size step label while it is on screen.
+    var sizeLabelText:String? { sizeToast.isShowing ? sizeToast.text : nil }
+    /// Shows a transient label below the selected mark, or at the canvas centre when nothing is selected.
+    func showSizeLabel(_ text:String) {
+        var center = CGPoint(x:bounds.midX,y:bounds.midY)
+        if let annotation = selectedAnnotation { let rect = viewRect(annotationBounds(annotation));center = CGPoint(x:rect.midX,y:rect.maxY+26) }
+        sizeToast.show(text,center:center)
     }
     func clearSelection() { selectedIndex = nil;onSelection?(nil);setAccessibilityValue("\(state.annotations.count) annotations");needsDisplay = true }
     func changeSelection(color:RGBA? = nil,lineWidth:Double? = nil,fontSize:Double? = nil) {

@@ -94,6 +94,26 @@ enum EditorChromeChecks {
             guard let event = key(letter) else { throw VelinshotError.invalidImage("Missing shortcut event") }
             try check(window.onKey?(event) == true && editor.canvas.tool == tool,"\(letter.uppercased()) still selects \(tool.title)")
         }
+        for (digit,tool) in [("1",EditorTool.arrow),("2",.text)] {
+            editor.setTool(.select)
+            guard let event = key(digit) else { throw VelinshotError.invalidImage("Missing number shortcut event") }
+            try check(window.onKey?(event) == true && editor.canvas.tool == tool,"\(digit) selects \(tool.title)")
+        }
+        if let sections = all(root).compactMap({$0 as? NSSegmentedControl}).first(where:{$0.accessibilityLabel() == "Inspector section"}) {
+            for (digit,index) in [("1",0),("2",1),("3",2),("1",0)] {
+                guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[.command],timestamp:0,windowNumber:window.windowNumber,context:nil,characters:digit,charactersIgnoringModifiers:digit,isARepeat:false,keyCode:0) else { throw VelinshotError.invalidImage("Missing inspector shortcut event") }
+                try check(window.onKey?(event) == true && sections.selectedSegment == index && editor.canvas.tool == .select,"Command-\(digit) still switches the inspector section")
+            }
+        } else { throw VelinshotError.invalidImage("Inspector section control is missing") }
+        var remapped = preferences.editorShortcuts;try remapped.assign(EditorKey("p"),to:.pen,replacing:EditorKey("d"));preferences.editorShortcuts = remapped
+        try check(AppSettings(defaults:defaults).editorShortcuts == remapped,"remapped Editor shortcuts persist in preferences")
+        if let pKey = key("p"),let dKey = key("d") {
+            editor.setTool(.select)
+            try check(window.onKey?(dKey) == false && editor.canvas.tool == .select,"a remapped-away key no longer selects its tool")
+            try check(window.onKey?(pKey) == true && editor.canvas.tool == .pen,"the Editor follows a remapped tool key")
+        }
+        preferences.editorShortcuts = EditorShortcutMap()
+        try check(defaults.object(forKey:"editorShortcuts") == nil,"restoring defaults stores no overrides")
         func mouse(_ type:NSEvent.EventType,_ point:CGPoint) throws -> NSEvent {
             guard let event = NSEvent.mouseEvent(with:type,location:editor.canvas.convert(point,to:nil),modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1) else { throw VelinshotError.invalidImage("Missing editor gesture event") };return event
         }
@@ -133,18 +153,18 @@ enum EditorChromeChecks {
         try check(advanced.isHidden && editor.frameControlsFit,"collapsing advanced options keeps Reset crop reachable")
         try check(window.firstResponder === disclosure || window.firstResponder === editor.canvas,"collapsing advanced options moves focus out of hidden controls")
 
-        var opened = false,pasted = false,history = false,settings = false
-        editor.onOpen = { opened = true };editor.onPaste = { pasted = true };editor.onHistory = { history = true };editor.onSettings = { settings = true }
+        var opened = false,pasted = false,home = false,settings = false
+        editor.onOpen = { opened = true };editor.onPaste = { pasted = true };editor.onHome = { home = true };editor.onSettings = { settings = true }
         let actionsMenu = editor.makeMoreMenu()
-        for title in ["Fit to Preview","Copy Image Text…","Share Screenshot…","Open Image…","Open from Clipboard","Screenshot History…","Settings…"] {
+        for title in ["Fit to Preview","Copy Image Text…","Share Screenshot…","Open Image…","Open from Clipboard","Home","Settings…"] {
             try check(actionsMenu.items.contains{$0.title == title && $0.action != nil && $0.target === editor},"\(title) is discoverable and routed in More")
         }
         try check(actionsMenu.items.contains{$0.title == "Share Screenshot…" && $0.action == NSSelectorFromString("requestShare") && $0.target === editor},"Share routes from More to the editor's native sharing action")
-        for title in ["Open Image…","Open from Clipboard","Screenshot History…","Settings…"] {
+        for title in ["Open Image…","Open from Clipboard","Home","Settings…"] {
             guard let item = actionsMenu.items.first(where:{$0.title == title}),let action = item.action else { throw VelinshotError.invalidImage("Missing More action") }
             try check(NSApp.sendAction(action,to:item.target,from:item),"\(title) invokes its real action")
         }
-        try check(opened && pasted && history && settings,"moved More actions reach their application callbacks")
+        try check(opened && pasted && home && settings,"moved More actions reach their application callbacks")
 
         let field = NSTextView(frame:CGRect(x:0,y:0,width:100,height:40));field.isEditable = true;root.addSubview(field)
         defer { field.removeFromSuperview() }
@@ -155,6 +175,7 @@ enum EditorChromeChecks {
             try check(window.onKey?(event) == false && editor.canvas.tool == selected,"typing \(letter.uppercased()) does not invoke an editor shortcut")
         }
         window.makeFirstResponder(editor.canvas)
+        try check(editor.canvas.annotationColor == MarkupStyle.defaultColor,"new arrows and text start red")
         return count
     }
 }

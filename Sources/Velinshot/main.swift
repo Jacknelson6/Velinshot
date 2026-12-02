@@ -16,5 +16,6 @@ if let index = CommandLine.arguments.firstIndex(of:"--smoke-check"),CommandLine.
 }
 let delegate = AppDelegate()
 app.delegate = delegate
+MeasureScript.start(delegate)
 app.setActivationPolicy(.regular)
 app.run()

@@ -37,7 +37,16 @@ final class AppSettings {
     static let shared = AppSettings()
     static let changed = Notification.Name("VelinshotSettingsChanged")
     private let defaults: UserDefaults
-    init(defaults:UserDefaults = .standard) { self.defaults = defaults }
+    init(defaults:UserDefaults = .standard) { self.defaults = defaults;migrate() }
+    /// One-time moves of stored preferences. Each flag records that its move ran, so a later user choice sticks.
+    private func migrate() {
+        if !defaults.bool(forKey:"migration.pngDefault.v1") { defaults.set(false,forKey:"jpegByDefault");defaults.set(true,forKey:"migration.pngDefault.v1") }
+        // The welcome window became Home; its launch choice carries over.
+        if !defaults.bool(forKey:"migration.showHome.v1") {
+            if let old = defaults.object(forKey:"showWelcome") { defaults.set(old,forKey:"showHomeAtLaunch");defaults.removeObject(forKey:"showWelcome") }
+            defaults.set(true,forKey:"migration.showHome.v1")
+        }
+    }
     private func bool(_ key: String, default fallback: Bool) -> Bool {
         defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)
     }
@@ -54,8 +63,8 @@ final class AppSettings {
     var hideDockWhenClosed: Bool { get { bool("hideDockWhenClosed", default: true) } set { set(newValue, "hideDockWhenClosed") } }
     var sound: Bool { get { bool("sound", default: false) } set { set(newValue, "sound") } }
     var historyEnabled: Bool { get { bool("historyEnabled", default: false) } set { set(newValue, "historyEnabled") } }
-    var jpegByDefault: Bool { get { bool("jpegByDefault", default: true) } set { set(newValue, "jpegByDefault") } }
-    var showWelcome: Bool { get { bool("showWelcome", default: true) } set { set(newValue, "showWelcome") } }
+    var jpegByDefault: Bool { get { bool("jpegByDefault", default: false) } set { set(newValue, "jpegByDefault") } }
+    var showHomeAtLaunch: Bool { get { bool("showHomeAtLaunch", default: true) } set { set(newValue, "showHomeAtLaunch") } }
     var filename: String { get { defaults.string(forKey: "filename") ?? "Screenshot" } set { set(newValue, "filename") } }
     var directory: URL {
         get { directoryURL("saveDirectory",fallback:FileManager.default.urls(for:.desktopDirectory,in:.userDomainMask)[0]) }
@@ -87,6 +96,10 @@ final class AppSettings {
     var quickCopyShortcut: AppShortcut {
         get { shortcut("quickCopyShortcut", fallback: .quickCopy) }
         set { set(try? JSONEncoder().encode(newValue), "quickCopyShortcut") }
+    }
+    var editorShortcuts: EditorShortcutMap {
+        get { guard let data = defaults.data(forKey:"editorShortcuts"),let map = try? JSONDecoder().decode(EditorShortcutMap.self,from:data) else { return EditorShortcutMap() };return map }
+        set { set(newValue.overrides.isEmpty ? nil : try? JSONEncoder().encode(newValue),"editorShortcuts") }
     }
     var style: CanvasStyle {
         get {

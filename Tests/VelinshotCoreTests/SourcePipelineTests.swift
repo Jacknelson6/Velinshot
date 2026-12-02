@@ -205,6 +205,18 @@ final class SourcePipelineTests: XCTestCase {
         XCTAssertEqual(try snapshot.preview(maxDimension: 32).sourceSize, snapshot.metadata.pixelSize)
         XCTAssertEqual(PixelSample(source: try snapshot.fullResolution())?.bytes, PixelSample(source: native)?.bytes)
     }
+
+    func testRetinaResolutionMetadataGivesTheOnScreenPointScale() throws {
+        let source = quadrantSource()
+        func scale(_ properties: [CFString: Any]) throws -> CGFloat { try ImageLoader.open(data: try encodedTIFF(source, properties: properties)).metadata.pointScale }
+        XCTAssertEqual(try scale([kCGImagePropertyDPIWidth: 144, kCGImagePropertyDPIHeight: 144]), 2)
+        XCTAssertEqual(try scale([kCGImagePropertyDPIWidth: 216, kCGImagePropertyDPIHeight: 216]), 3)
+        XCTAssertEqual(try scale([kCGImagePropertyDPIWidth: 72, kCGImagePropertyDPIHeight: 72]), 1)
+        XCTAssertEqual(try scale([:]), 1)
+        XCTAssertEqual(try scale([kCGImagePropertyDPIWidth: 300, kCGImagePropertyDPIHeight: 300]), 1)
+        XCTAssertEqual(try scale([kCGImagePropertyDPIWidth: 96, kCGImagePropertyDPIHeight: 96]), 1)
+        XCTAssertEqual(try ImageLoader.open(data: try ImageExporter.data(image: source, format: .png)).metadata.pointScale, 1)
+    }
 }
 
 private func quadrantSource() -> CGImage {

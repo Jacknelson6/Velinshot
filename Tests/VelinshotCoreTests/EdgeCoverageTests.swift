@@ -75,6 +75,31 @@ final class EdgeCoverageTests: XCTestCase {
         XCTAssertLessThan(abs(Int(edge.b) - 123), 8)
     }
 
+    func testBalancedUnevenMarginsRenderWithEqualPaddingOnAllFourEdges() throws {
+        // Margins left 10, top 60, right 25, bottom 3 must not survive into the frame.
+        let source = makeImage(width: 200, height: 150) { x, y in
+            x >= 10 && x < 175 && y >= 60 && y < 147 ? (40, 60, 90, 255) : (255, 255, 255, 255)
+        }
+        var state = plainState()
+        state.style.padding = 40
+        state.style.background = .solid
+        state.style.color1 = RGBA(hex: "C10F7B")
+        state.crop = AutoBeautify.contentBounds(source: source)
+        let output = try CanvasRenderer.render(source: source, state: state)
+        let sample = try XCTUnwrap(PixelSample(source: output))
+        var minX = sample.width, minY = sample.height, maxX = -1, maxY = -1
+        for y in 0..<sample.height {
+            for x in 0..<sample.width where sample.pixel(x: x, y: y).0 < 128 {
+                minX = min(minX, x); minY = min(minY, y); maxX = max(maxX, x); maxY = max(maxY, y)
+            }
+        }
+        let left = minX, top = minY, right = sample.width - 1 - maxX, bottom = sample.height - 1 - maxY
+        XCTAssertEqual(left, 42)
+        XCTAssertEqual(right, left)
+        XCTAssertEqual(top, left)
+        XCTAssertEqual(bottom, left)
+    }
+
     func testTranslucentImageBackgroundKeepsItsOwnAlphaAtFractionalEdges() throws {
         let source = makeImage(width: 101, height: 81) { _, _ in (0, 255, 0, 255) }
         let background = makeImage(width: 4, height: 3) { _, _ in (128, 0, 0, 128) }

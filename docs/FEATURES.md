@@ -16,7 +16,7 @@ The table maps capabilities to the app's controls. [Validation and remaining liv
 | Edit marks | Select/move/resize/recolor, text editing, delete, undo/redo |
 | Padding and inset | Independent outer mat and inner fill, original-pixel units |
 | Automatic inset fill | Follows the visible image's edge palette; manual color choice and Auto override |
-| Balance | Conservative uniform-edge trim, applied on import/capture or explicit toggle |
+| Balance | Full trim of every flat-colour edge band (window shadows count as margin), then equal padding on all four sides; on by default for imports and captures, off after a manual crop, restored by the Auto balance toggle |
 | Automatic color | Edge-band sampling on import/capture or explicit toggle |
 | Rounded corners, shadow | One native renderer for preview and export |
 | Desktop/color/gradient/image/none backgrounds | Inspector, managed imported image assets, transparent PNG |
@@ -27,7 +27,7 @@ The table maps capabilities to the app's controls. [Validation and remaining liv
 | Drag finished image | Native promised PNG file plus PNG pasteboard data |
 | Share | macOS Share picker; no built-in cloud upload |
 | Open file/clipboard | File menu, toolbar and image drop |
-| Screenshot history | Opt-in editable history with local storage bounds and folder selection |
+| Home and Recent screenshots | Home opens at launch, on Dock click and from Open Velinshot in the menu bar; opt-in editable history shows as a live thumbnail grid with local storage bounds and folder selection |
 | Reopen closed screenshot | One most recent closed image kept in memory |
 | Launch/login, Dock, sound, filenames, default save folder | Settings using native macOS services |
 | Updates | Native Sparkle check, signed download/install and restart; optional automatic checks, no silent install |

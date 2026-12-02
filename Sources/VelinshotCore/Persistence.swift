@@ -8,14 +8,23 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Sendable {
     public let stateFile: String
     public let width: Int
     public let height: Int
+    /// Pixels per on-screen point of the source (2 for Retina). Missing in entries saved before it was recorded.
+    public let scale: Double?
 
-    public init(id: UUID, createdAt: Date, imageFile: String, stateFile: String, width: Int, height: Int) {
+    public init(id: UUID, createdAt: Date, imageFile: String, stateFile: String, width: Int, height: Int, scale: Double? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.imageFile = imageFile
         self.stateFile = stateFile
         self.width = width
         self.height = height
+        self.scale = scale
+    }
+
+    /// The source scale to reopen with, so a copy pastes at its true on-screen size. Older entries count as 1.
+    public var pointScale: CGFloat {
+        guard let scale, scale.isFinite, scale >= 1, scale <= 8 else { return 1 }
+        return CGFloat(scale)
     }
 }
 
@@ -32,12 +41,13 @@ public struct HistoryStore {
     }
 
     @discardableResult
-    public func save(image: CGImage, state: EditState) throws -> HistoryEntry {
+    public func save(image: CGImage, state: EditState, scale: CGFloat = 1) throws -> HistoryEntry {
         try ensureDirectory()
         _ = try CanvasRenderer.layout(sourceSize: CGSize(width: image.width, height: image.height), state: state)
         let id = UUID()
         let entry = HistoryEntry(id: id, createdAt: Date(), imageFile: "\(id.uuidString).png",
-                                 stateFile: "\(id.uuidString).state.json", width: image.width, height: image.height)
+                                 stateFile: "\(id.uuidString).state.json", width: image.width, height: image.height,
+                                 scale: scale.isFinite && scale > 1 ? Double(min(scale, 8)) : nil)
         let imageData = try ImageExporter.data(image: image, format: .png)
         let stateData = try JSONEncoder().encode(state)
         let entryData = try JSONEncoder().encode(entry)
@@ -139,6 +149,16 @@ public struct HistoryStore {
             throw error
         } catch {
             throw VelinshotError.corruptHistory("The history metadata or source is missing, damaged or unwritable.")
+        }
+    }
+
+    /// Removes one entry's metadata first (so readers stop listing it), then its image and edit state.
+    /// Deleting an entry that is already gone succeeds.
+    public func delete(_ entry: HistoryEntry) throws {
+        try validate(entry)
+        for name in [metadataName(entry.id), entry.imageFile, entry.stateFile] {
+            let url = try safeURL(name)
+            if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
         }
     }
 
@@ -259,5 +279,90 @@ public struct PresetStore {
             // Validate settings without depending on a particular screenshot's size.
             _ = try CanvasRenderer.layout(sourceSize: CGSize(width: 1, height: 1), state: EditState(style: preset.style))
         }
+    }
+}
+
+/// The screenshot behind Reopen Closed Screenshot: its edits, title and true-size scale, plus where it lives in history.
+public struct ClosedScreenshot: Codable, Equatable, Sendable {
+    public var state: EditState
+    public var title: String
+    /// Pixels per on-screen point of the source (2 for Retina).
+    public var scale: Double
+    public var historyEntry: HistoryEntry?
+    public var historyDirectory: URL?
+
+    public init(state: EditState, title: String, scale: Double, historyEntry: HistoryEntry? = nil, historyDirectory: URL? = nil) {
+        self.state = state
+        self.title = title
+        self.scale = scale
+        self.historyEntry = historyEntry
+        self.historyDirectory = historyDirectory
+    }
+
+    public var pointScale: CGFloat { scale.isFinite && scale >= 1 && scale <= 8 ? CGFloat(scale) : 1 }
+}
+
+/// Keeps the last closed screenshot in one file instead of in memory, so closing the last Editor frees its pixels.
+/// The file holds a short header, the JSON description and a full-resolution PNG, written in one atomic step;
+/// a newer close replaces it.
+public struct ClosedScreenshotStore {
+    public let fileURL: URL
+    private static let magic = Data("VLSCLOSE".utf8)
+    private static let maximumDescriptionBytes = 64_000_000
+
+    public init(fileURL: URL) { self.fileURL = fileURL.standardizedFileURL }
+
+    public func save(image: CGImage, screenshot: ClosedScreenshot) throws {
+        _ = try CanvasRenderer.layout(sourceSize: CGSize(width: image.width, height: image.height), state: screenshot.state)
+        let description = try JSONEncoder().encode(Stored(screenshot: screenshot, width: image.width, height: image.height))
+        let png = try ImageExporter.data(image: image, format: .png)
+        guard description.count <= Self.maximumDescriptionBytes, png.count <= ImageLoader.maximumEncodedBytes else {
+            throw VelinshotError.corruptHistory("This screenshot is too large to keep for reopening.")
+        }
+        var data = Self.magic
+        data.append(Self.bytes(UInt32(description.count))); data.append(Self.bytes(UInt32(png.count)))
+        data.append(description); data.append(png)
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        try data.write(to: fileURL, options: .atomic)
+        // Owner-only and never backed up: this file exists only to reopen within one session.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        var url = fileURL; var values = URLResourceValues(); values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
+    }
+
+    /// Nil when nothing was closed. A damaged file throws so the caller can discard it.
+    public func load() throws -> (image: CGImage, screenshot: ClosedScreenshot)? {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        do {
+            let values = try fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+            let limit = 16 + Self.maximumDescriptionBytes + ImageLoader.maximumEncodedBytes
+            guard values.isRegularFile == true, values.isSymbolicLink != true, (values.fileSize ?? 0) <= limit else { throw VelinshotError.invalidHistoryPath }
+            let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
+            guard data.count >= 16, data.prefix(8) == Self.magic else { throw VelinshotError.invalidHistoryPath }
+            let descriptionCount = Int(Self.number(data, at: 8)), pngCount = Int(Self.number(data, at: 12))
+            guard descriptionCount <= Self.maximumDescriptionBytes, data.count == 16 + descriptionCount + pngCount else { throw VelinshotError.invalidHistoryPath }
+            let start = data.startIndex + 16
+            let stored = try JSONDecoder().decode(Stored.self, from: data.subdata(in: start..<start + descriptionCount))
+            let image = try ImageLoader.load(data: data.subdata(in: start + descriptionCount..<data.endIndex))
+            guard image.width == stored.width, image.height == stored.height else { throw VelinshotError.invalidHistoryPath }
+            _ = try CanvasRenderer.layout(sourceSize: CGSize(width: image.width, height: image.height), state: stored.screenshot.state)
+            return (image, stored.screenshot)
+        } catch {
+            throw VelinshotError.corruptHistory("The closed screenshot is damaged and cannot be reopened.")
+        }
+    }
+
+    public func clear() { try? FileManager.default.removeItem(at: fileURL) }
+
+    private struct Stored: Codable {
+        var screenshot: ClosedScreenshot
+        var width: Int
+        var height: Int
+    }
+
+    private static func bytes(_ value: UInt32) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
+    private static func number(_ data: Data, at offset: Int) -> UInt32 {
+        data.subdata(in: data.startIndex + offset..<data.startIndex + offset + 4).reduce(0) { $0 << 8 | UInt32($1) }
     }
 }

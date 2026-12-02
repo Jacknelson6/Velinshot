@@ -12,12 +12,12 @@ enum StudioPalette {
     static let surface = NSColor(name:"Studio surface") { appearance in
         appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
             ? NSColor(srgbRed:0.115,green:0.119,blue:0.145,alpha:1)
-            : NSColor(srgbRed:0.982,green:0.981,blue:0.987,alpha:1)
+            : NSColor(srgbRed:1,green:1,blue:1,alpha:1)
     }
     static let canvas = NSColor(name:"Studio canvas") { appearance in
         appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
             ? NSColor(srgbRed:0.077,green:0.081,blue:0.103,alpha:1)
-            : NSColor(srgbRed:0.900,green:0.907,blue:0.938,alpha:1)
+            : NSColor.white
     }
     static let accent = NSColor(name:"Studio accent") { appearance in
         appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
@@ -42,7 +42,7 @@ final class StudioSurface:NSView {
 class StudioButton:NSButton {
     enum Kind { case quiet, secondary, primary, tool, footer }
     var kind:Kind = .quiet
-    var shortcut:String?
+    var shortcut:String? { didSet { invalidateIntrinsicContentSize();needsDisplay = true } }
     var imageSpacing:CGFloat = 7
     var symbolSize:CGFloat?
     var showsMenuIndicator = false
@@ -61,12 +61,17 @@ class StudioButton:NSButton {
         heightAnchor.constraint(equalToConstant:controlHeight).isActive = true
     }
     private var controlHeight:CGFloat { kind == .tool ? StudioMetrics.toolTarget : StudioMetrics.controlHeight }
+    /// The keycap grows with longer shortcuts such as ⌃⌥⇧⌘F19; a single key keeps the 20pt cap.
+    private var keycapWidth:CGFloat {
+        guard let shortcut else { return 0 }
+        return max(20,ceil((shortcut as NSString).size(withAttributes:[.font:NSFont.monospacedSystemFont(ofSize:10,weight:.medium)]).width)+10)
+    }
     override var alignmentRectInsets:NSEdgeInsets { NSEdgeInsets(top:0,left:0,bottom:0,right:0) }
     @objc private func invoke() { actionHandler?() }
     override var intrinsicContentSize:NSSize {
         let text = (title as NSString).size(withAttributes:[.font:font ?? NSFont.systemFont(ofSize:13)])
         let icon = symbolSize ?? (kind == .tool ? StudioMetrics.toolSymbol : StudioMetrics.toolbarSymbol)
-        return NSSize(width:max(40,text.width+(image == nil ? 0 : icon+(title.isEmpty ? 0 : imageSpacing))+(shortcut == nil ? 0 : 29)+20),height:controlHeight)
+        return NSSize(width:max(40,text.width+(image == nil ? 0 : icon+(title.isEmpty ? 0 : imageSpacing))+(shortcut == nil ? 0 : keycapWidth+9)+20),height:controlHeight)
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -92,7 +97,7 @@ class StudioButton:NSButton {
         let textFont = NSFont.systemFont(ofSize:13,weight:kind == .primary ? .semibold : .medium)
         let textWidth = (title as NSString).size(withAttributes:[.font:textFont]).width
         let iconBox:CGFloat = symbolSize ?? (kind == .tool ? StudioMetrics.toolSymbol : StudioMetrics.toolbarSymbol)
-        let total = textWidth+(image == nil ? 0 : (title.isEmpty ? iconBox : iconBox+imageSpacing))+(shortcut == nil ? 0 : 29)+(showsMenuIndicator ? 13 : 0)
+        let total = textWidth+(image == nil ? 0 : (title.isEmpty ? iconBox : iconBox+imageSpacing))+(shortcut == nil ? 0 : keycapWidth+9)+(showsMenuIndicator ? 13 : 0)
         var x = alignment == .left ? 0 : (bounds.width-total)/2
         if let image {
             let tinted = image.withSymbolConfiguration(.init(paletteColors:[foreground.withAlphaComponent(alpha)])) ?? image
@@ -103,7 +108,7 @@ class StudioButton:NSButton {
         }
         (title as NSString).draw(at:CGPoint(x:x,y:bounds.midY-7.5),withAttributes:[.font:textFont,.foregroundColor:foreground.withAlphaComponent(alpha)])
         if let shortcut {
-            let rect = CGRect(x:x+textWidth+9,y:bounds.midY-9,width:20,height:18)
+            let rect = CGRect(x:x+textWidth+9,y:bounds.midY-9,width:keycapWidth,height:18)
             foreground.withAlphaComponent(kind == .primary ? 0.15 : 0.065).setFill()
             NSBezierPath(roundedRect:rect,xRadius:4,yRadius:4).fill()
             let keyFont = NSFont.monospacedSystemFont(ofSize:10,weight:.medium)
@@ -188,5 +193,43 @@ final class GradientSwatch:NSButton {
         let path = NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:1),xRadius:7,yRadius:7)
         NSGradient(starting:first,ending:second)?.draw(in:path,angle:35)
         NSColor.black.withAlphaComponent(0.10).setStroke();path.lineWidth = 0.7;path.stroke()
+    }
+}
+
+/// A small transient label over the canvas, such as "Arrow: Medium". It appears at once and fades
+/// out once after about a second; there is no idle timer while it is hidden.
+final class StudioToast:NSView {
+    private let label = NSTextField(labelWithString:"")
+    private var generation = 0
+    var text:String { label.stringValue }
+    var isShowing:Bool { !isHidden && alphaValue > 0 }
+    override init(frame:NSRect) {
+        super.init(frame:frame)
+        wantsLayer = true;layer?.cornerRadius = 8;layer?.cornerCurve = .continuous
+        label.font = .systemFont(ofSize:13,weight:.semibold);label.textColor = .labelColor;label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false;addSubview(label)
+        NSLayoutConstraint.activate([label.centerXAnchor.constraint(equalTo:centerXAnchor),label.centerYAnchor.constraint(equalTo:centerYAnchor)])
+        setAccessibilityElement(true);setAccessibilityRole(.staticText);isHidden = true
+    }
+    required init?(coder:NSCoder) { fatalError("init(coder:) is unavailable") }
+    override func updateLayer() { layer?.backgroundColor = StudioPalette.surface.withAlphaComponent(0.94).cgColor }
+    override func hitTest(_ point:NSPoint) -> NSView? { nil }
+    /// Shows `text` centred on `center` (clamped inside the superview) and schedules the fade.
+    func show(_ text:String,center:CGPoint) {
+        label.stringValue = text;setAccessibilityLabel(text)
+        let size = CGSize(width:ceil(label.intrinsicContentSize.width)+24,height:28)
+        let bounds = superview?.bounds ?? .zero
+        let x = max(bounds.minX+8,min(bounds.maxX-size.width-8,center.x-size.width/2))
+        let y = max(bounds.minY+8,min(bounds.maxY-size.height-8,center.y-size.height/2))
+        frame = CGRect(origin:CGPoint(x:x,y:y),size:size);needsDisplay = true
+        generation += 1;let ticket = generation
+        isHidden = false;alphaValue = 1
+        NSAccessibility.post(element:self,notification:.announcementRequested,userInfo:[.announcement:text,.priority:NSAccessibilityPriorityLevel.medium.rawValue])
+        DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self] in
+            guard let self,self.generation == ticket else { return }
+            NSAnimationContext.runAnimationGroup({ context in context.duration = 0.25;self.animator().alphaValue = 0 }) {
+                if self.generation == ticket { self.isHidden = true }
+            }
+        }
     }
 }

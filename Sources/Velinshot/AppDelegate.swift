@@ -3,30 +3,22 @@ import UniformTypeIdentifiers
 import VelinshotCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
-    private struct ClosedScreenshot {
-        let image:CGImage
-        let state:EditState
-        let title:String
-        let historyEntry:HistoryEntry?
-        let historyDirectory:URL
-    }
     private let capture = CaptureController()
     private let shortcuts = GlobalShortcuts()
-    private var editors:[EditorController] = []
+    private(set) var editors:[EditorController] = []
     private var statusItem:NSStatusItem?
-    private var welcome:NSWindowController?
+    private let preferences:AppSettings
+    /// Home is built on first use and kept; it drops its thumbnails whenever it closes.
+    private(set) var home:HomeController?
+    /// Checks turn this off so Home opens without ordering a window on screen or activating the app.
+    var presentsWindows = true
     private lazy var updater = UpdaterController { [weak self] in
         guard let self else { return UpdateWorkState(modal:true) }
         return UpdateWorkState(capturing:self.capture.isCapturing,preparingImage:self.importer.isBusy,openEditors:self.editors.count,modal:NSApp.modalWindow != nil)
     }
     private lazy var settings:SettingsController = {
         let controller = SettingsController(shortcuts:shortcuts,updater:updater)
-        controller.onRefresh = { [weak self] in self?.refreshWelcomeShortcuts() }
-        return controller
-    }()
-    private lazy var history:HistoryController = {
-        let controller = HistoryController()
-        controller.onOpen = { [weak self] image,state,entry in self?.present(image,state:state,historyEntry:entry) }
+        controller.onRefresh = { [weak self] in self?.home?.refreshShortcut() }
         return controller
     }()
     private var settingsObserver:NSObjectProtocol?
@@ -35,14 +27,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let importer = LatestImageWork<PreparedDocument>()
     private var loadingTask:DispatchWorkItem?
     private var loadingWindow:LoadingController?
-    private var lastClosed:ClosedScreenshot?
+    /// The last closed screenshot lives on disk, never in memory, so closing the last Editor frees its pixels.
+    private let closedStore:ClosedScreenshotStore
+    private let closedQueue = DispatchQueue(label:"app.velinshot.closed-screenshot",qos:.utility)
+    private(set) var canReopenClosed = false
+    private let supportDirectory:URL
     private var lastHistoryDirectory = AppSettings.shared.historyDirectory
-    private var welcomeCapture:NSButton?
-    private var welcomeShortcutNote:NSButton?
     private var activeEditor:EditorController? { editors.first(where:{$0.window?.isKeyWindow == true}) ?? editors.last }
 
+    init(preferences:AppSettings = .shared,supportDirectory:URL = AppSettings.supportDirectory) {
+        self.preferences = preferences;self.supportDirectory = supportDirectory
+        // The per-user temporary folder, not Application Support, so nothing lingers when history is off.
+        let closedDirectory = supportDirectory == AppSettings.supportDirectory
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("Velinshot",isDirectory:true) : supportDirectory
+        closedStore = ClosedScreenshotStore(fileURL:closedDirectory.appendingPathComponent("Last closed screenshot.velinshot"))
+        super.init()
+    }
+    /// Home opens at launch unless the setting is off, files were opened with the app, or the demo runs.
+    static func showsHomeAtLaunch(preferences:AppSettings,demo:Bool,openingFiles:Bool) -> Bool { !demo && !openingFiles && preferences.showHomeAtLaunch }
     func applicationDidFinishLaunching(_ notification:Notification) {
         NSApp.appearance = nil
+        closedQueue.async { [closedStore] in closedStore.clear() }
         buildMenus()
         updater.start()
         shortcuts.onCapture = { [weak self] in self?.takeCapture() }
@@ -53,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if CommandLine.arguments.contains("--demo") {
             do { present(try DemoFixture.make(),state:DemoFixture.style(),title:"Studio notes · Demo") } catch { showError(error) }
         } else if !pendingURLs.isEmpty { openURLs(pendingURLs);pendingURLs.removeAll() }
-        else if AppSettings.shared.showWelcome { showWelcome() }
+        else if Self.showsHomeAtLaunch(preferences:preferences,demo:false,openingFiles:false) { showHome() }
         else { NSApp.setActivationPolicy(.accessory) }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { false }
@@ -61,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updater.mayTerminateForUpdate() ? .terminateNow : .terminateCancel
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
-        if !flag { if let editor = activeEditor { editor.showWindow(nil) } else { showWelcome() } }
+        if !flag { showHome() }
         return true
     }
     func application(_ application:NSApplication,open urls:[URL]) {
@@ -70,10 +75,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillTerminate(_ notification:Notification) {
         importer.cancel();finishLoading()
         editors.forEach{$0.persistHistory()}
+        // Reopen Closed Screenshot lasts for one session, as it did when the screenshot was kept in memory.
+        closedQueue.sync { closedStore.clear() }
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
     }
     private func buildMenus() {
+        NSApp.mainMenu = makeMainMenu()
+        if let window = NSApp.mainMenu?.items.first(where:{$0.title == "Window"})?.submenu { NSApp.windowsMenu = window }
+        if let help = NSApp.mainMenu?.items.first(where:{$0.title == "Help"})?.submenu { NSApp.helpMenu = help }
+        statusItem = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+        statusItem?.button?.image = Brand.symbol("viewfinder",size:17);statusItem?.button?.image?.isTemplate = true;statusItem?.button?.toolTip = "Velinshot · Beautiful screenshots, native speed"
+        statusItem?.menu = makeStatusMenu()
+    }
+    func makeMainMenu() -> NSMenu {
         let bar = NSMenu()
         let app = NSMenu();let appItem = NSMenuItem();appItem.submenu = app;bar.addItem(appItem)
         add("About Velinshot",to:app,action:#selector(about));app.addItem(.separator())
@@ -83,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let file = NSMenu(title:"File");let fileItem = NSMenuItem(title:"File",action:nil,keyEquivalent:"");fileItem.submenu = file;bar.addItem(fileItem)
         add("New Capture",to:file,action:#selector(newCapture));add("Capture Display",to:file,action:#selector(captureDisplay));add("Capture and Copy",to:file,action:#selector(quickCapture));file.addItem(.separator())
         add("Open Image…",to:file,key:"o",action:#selector(openImage));let paste = add("Open from Clipboard",to:file,key:"v",action:#selector(openClipboard));paste.keyEquivalentModifierMask = [.command,.shift]
-        add("Screenshot History…",to:file,action:#selector(showHistory));let reopen = add("Reopen Closed Screenshot",to:file,key:"t",action:#selector(reopenClosed));reopen.keyEquivalentModifierMask = [.command,.shift];file.addItem(.separator())
+        let home = add("Home",to:file,key:"h",action:#selector(showHome));home.keyEquivalentModifierMask = [.command,.shift];let reopen = add("Reopen Closed Screenshot",to:file,key:"t",action:#selector(reopenClosed));reopen.keyEquivalentModifierMask = [.command,.shift];file.addItem(.separator())
         add("Save…",to:file,key:"s",action:#selector(save));add("Save Original…",to:file,action:#selector(saveOriginal));add("Copy Original",to:file,action:#selector(copyOriginal));add("Share Screenshot…",to:file,action:#selector(share));file.addItem(.separator());add("Close",to:file,key:"w",action:#selector(NSWindow.performClose(_:)),target:nil)
         let edit = NSMenu(title:"Edit");let editItem = NSMenuItem(title:"Edit",action:nil,keyEquivalent:"");editItem.submenu = edit;bar.addItem(editItem)
         add("Undo",to:edit,key:"z",action:#selector(undo(_:)),target:nil)
@@ -92,16 +107,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         edit.addItem(.separator());add("Select and Copy Image Text…",to:edit,action:#selector(recognizeText))
         let window = NSMenu(title:"Window");let windowItem = NSMenuItem(title:"Window",action:nil,keyEquivalent:"");windowItem.submenu = window;bar.addItem(windowItem)
         add("Minimize",to:window,key:"m",action:#selector(NSWindow.performMiniaturize(_:)),target:nil);add("Bring All to Front",to:window,action:#selector(NSApplication.arrangeInFront(_:)),target:NSApp)
-        NSApp.windowsMenu = window
         let help = NSMenu(title:"Help");let helpItem = NSMenuItem(title:"Help",action:nil,keyEquivalent:"");helpItem.submenu = help;bar.addItem(helpItem)
-        add("Keyboard Shortcuts",to:help,action:#selector(shortcutHelp));add("Open Demo Image",to:help,action:#selector(openDemo));NSApp.helpMenu = help
-        NSApp.mainMenu = bar
+        add("Keyboard Shortcuts",to:help,action:#selector(shortcutHelp));add("Open Demo Image",to:help,action:#selector(openDemo))
+        return bar
+    }
+    func makeStatusMenu() -> NSMenu {
         let status = NSMenu()
+        add("Open Velinshot",to:status,action:#selector(showHome));status.addItem(.separator())
         add("Capture and Edit",to:status,action:#selector(newCapture));add("Capture Display",to:status,action:#selector(captureDisplay));add("Capture and Copy",to:status,action:#selector(quickCapture));status.addItem(.separator())
-        add("Open Image…",to:status,action:#selector(openImage));add("Open from Clipboard",to:status,action:#selector(openClipboard));add("Reopen Closed Screenshot",to:status,action:#selector(reopenClosed));add("History…",to:status,action:#selector(showHistory));status.addItem(.separator());add("Settings…",to:status,action:#selector(showSettings));add("Quit Velinshot",to:status,action:#selector(NSApplication.terminate(_:)),target:NSApp)
-        statusItem = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-        statusItem?.button?.image = Brand.symbol("viewfinder",size:17);statusItem?.button?.image?.isTemplate = true;statusItem?.button?.toolTip = "Velinshot · Beautiful screenshots, native speed"
-        statusItem?.menu = status
+        add("Open Image…",to:status,action:#selector(openImage));add("Open from Clipboard",to:status,action:#selector(openClipboard));add("Reopen Closed Screenshot",to:status,action:#selector(reopenClosed));status.addItem(.separator());add("Settings…",to:status,action:#selector(showSettings));add("Quit Velinshot",to:status,action:#selector(NSApplication.terminate(_:)),target:NSApp)
+        return status
     }
     @discardableResult private func add(_ title:String,to menu:NSMenu,key:String = "",action:Selector,target:AnyObject? = nil) -> NSMenuItem {
         let item = NSMenuItem(title:title,action:action,keyEquivalent:key)
@@ -109,27 +124,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         else { item.target = target ?? self }
         menu.addItem(item);return item
     }
-    private func showWelcome() {
-        refreshWelcomeShortcuts()
-        if let welcome { NSApp.setActivationPolicy(.regular);welcome.showWindow(nil);welcome.window?.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true);return }
-        let window = NSWindow(contentRect:CGRect(x:0,y:0,width:560,height:430),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
-        window.title = "Velinshot";window.isReleasedWhenClosed = false
-        let root = NSView();window.contentView = root
-        let logo = NSImageView(image:NSImage(named:NSImage.Name("AppIcon")) ?? Brand.symbol("viewfinder",size:64)!)
-        logo.translatesAutoresizingMaskIntoConstraints = false;logo.widthAnchor.constraint(equalToConstant:92).isActive = true;logo.heightAnchor.constraint(equalToConstant:92).isActive = true
-        let headline = Brand.label("A good screenshot. In a moment.",size:25,weight:.semibold)
-        let subline = Brand.label("Capture, frame, mark it up. Copy and carry on.",size:13);subline.textColor = .secondaryLabelColor
-        let capture = ActionButton(title:"Capture  \(AppSettings.shared.captureShortcut.display)",symbol:"viewfinder") { [weak self] in self?.takeCapture() };capture.bezelColor = Brand.iris;capture.contentTintColor = .white
-        welcomeCapture = capture
-        let open = ActionButton(title:"Open Image…",symbol:"folder") { [weak self] in self?.openImage() }
-        let buttons = NSStackView(views:[capture,open]);buttons.spacing = 12
-        let paste = ActionButton(title:"Open from Clipboard") { [weak self] in self?.openClipboard() };paste.isBordered = false
-        let settings = ActionButton(title:shortcuts.captureError == nil ? "Settings" : "Could not register \(AppSettings.shared.captureShortcut.display). Open Settings.") { [weak self] in self?.showSettings() };settings.isBordered = false;settings.contentTintColor = shortcuts.captureError == nil ? .secondaryLabelColor : .systemOrange
-        welcomeShortcutNote = settings
-        let stack = NSStackView(views:[logo,headline,subline,buttons,paste,settings]);stack.orientation = .vertical;stack.spacing = 16;stack.alignment = .centerX
-        root.addSubview(stack);stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo:root.centerXAnchor),stack.centerYAnchor.constraint(equalTo:root.centerYAnchor),stack.leadingAnchor.constraint(greaterThanOrEqualTo:root.leadingAnchor,constant:24)])
-        window.center();welcome = NSWindowController(window:window);showWelcome()
+    @objc func showHome() {
+        let controller = home ?? makeHome()
+        if presentsWindows { controller.showWindow(nil) } else { controller.open() }
+    }
+    private func makeHome() -> HomeController {
+        let controller = HomeController(preferences:preferences)
+        controller.captureError = { [weak self] in self?.shortcuts.captureError }
+        controller.onCapture = { [weak self] in self?.takeCapture() }
+        controller.onOpen = { [weak self] in self?.openImage() }
+        controller.onPaste = { [weak self] in self?.openClipboard() }
+        controller.onSettings = { [weak self] in self?.showSettings() }
+        controller.onOpenEntry = { [weak self] image,state,entry in self?.present(image,state:state,historyEntry:entry,scale:entry.pointScale) }
+        home = controller;return controller
     }
     private func takeCapture(quickCopy:Bool = false,display:Bool = false) {
         if NSApp.modalWindow == nil,!capture.isCapturing { importer.cancel();finishLoading() }
@@ -137,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             defer { self?.updater.workStateDidChange() }
             switch result {
             case .success(let image):
-                self?.prepareImages([(.image(image),nil,"Screenshot")],quickCopy:quickCopy)
+                self?.prepareImages([(.image(image,scale:self?.capture.scale ?? 1),nil,"Screenshot")],quickCopy:quickCopy)
             case .failure(let error):
                 if let failure = error as? CaptureFailure,case .cancelled = failure { return }
                 self?.showCaptureError(error)
@@ -145,14 +152,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         updater.workStateDidChange()
     }
-    private func present(_ image:CGImage,state:EditState? = nil,title:String = "Screenshot",historyEntry:HistoryEntry? = nil,preparedPreview:ImagePreview? = nil,preparedAnalysis:DocumentAnalysis = DocumentAnalysis()) {
-        guard let preparedPreview else { prepareImages([(.image(image),state,title)],historyEntry:historyEntry);return }
+    func present(_ image:CGImage,state:EditState? = nil,title:String = "Screenshot",historyEntry:HistoryEntry? = nil,preparedPreview:ImagePreview? = nil,preparedAnalysis:DocumentAnalysis = DocumentAnalysis(),scale:CGFloat = 1) {
+        guard let preparedPreview else { prepareImages([(.image(image,scale:scale),state,title)],historyEntry:historyEntry);return }
 
-        welcome?.window?.orderOut(nil)
-        let editor = EditorController(source:image,state:state,title:title,preparedPreview:preparedPreview,preparedAnalysis:preparedAnalysis)
+        let editor = EditorController(source:image,state:state,title:title,preparedPreview:preparedPreview,preparedAnalysis:preparedAnalysis,sourceScale:scale,preferences:preferences,supportDirectory:supportDirectory)
         editor.historyEntry = historyEntry
         editor.onClose = { [weak self,weak editor] in
-            if let editor { self?.lastClosed = ClosedScreenshot(image:editor.source,state:editor.state,title:editor.window?.title ?? "Screenshot",historyEntry:editor.historyEntry,historyDirectory:AppSettings.shared.historyDirectory) }
+            if let editor { self?.rememberClosed(editor.source,state:editor.state,title:editor.window?.title ?? "Screenshot",historyEntry:editor.historyEntry,scale:editor.sourceScale) }
             self?.editors.removeAll{$0 === editor}
             self?.updater.workStateDidChange()
             DispatchQueue.main.async { [weak self] in self?.updateDockPolicy() }
@@ -161,27 +167,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         editor.onOpen = { [weak self] in self?.openImage() }
         editor.onPaste = { [weak self] in self?.openClipboard() }
         editor.onSettings = { [weak self] in self?.showSettings() }
-        editor.onHistory = { [weak self] in self?.showHistory() }
+        editor.onHome = { [weak self] in self?.showHome() }
         editor.onImportURL = { [weak self] in self?.openURL($0) }
         editor.onImportData = { [weak self] data in self?.prepareImages([(.encoded(data),nil,"Screenshot")]) }
-        editors.append(editor);editor.showWindow(nil);editor.persistHistory();updater.workStateDidChange()
+        editors.append(editor);if presentsWindows { editor.showWindow(nil) };editor.persistHistory();updater.workStateDidChange()
+    }
+    /// Writes the screenshot off the main thread; the image is released as soon as the file is written.
+    private func rememberClosed(_ image:CGImage,state:EditState,title:String,historyEntry:HistoryEntry?,scale:CGFloat) {
+        let closed = ClosedScreenshot(state:state,title:title,scale:Double(scale),historyEntry:historyEntry,historyDirectory:preferences.historyDirectory)
+        canReopenClosed = true
+        var pending:CGImage? = image
+        closedQueue.async { [weak self,closedStore] in
+            if let image = pending { try? closedStore.save(image:image,screenshot:closed) }
+            pending = nil
+            DispatchQueue.main.async { self?.relieveMemoryIfIdle() }
+        }
     }
     private func updateDockPolicy() {
-        if AppSettings.shared.hideDockWhenClosed,!NSApp.windows.contains(where:{$0.isVisible}) { NSApp.setActivationPolicy(.accessory) }
+        guard !NSApp.windows.contains(where:{$0.isVisible}) else { return }
+        if AppSettings.shared.hideDockWhenClosed { NSApp.setActivationPolicy(.accessory) }
+        // Once the last window has gone and its pixels are freed, hand the emptied malloc pages back to macOS.
+        // One deferred call per close, never a timer, so an idle menu bar app does no work.
+        DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self] in self?.relieveMemoryIfIdle() }
+    }
+    private func relieveMemoryIfIdle() {
+        guard editors.isEmpty,!importer.isBusy,!NSApp.windows.contains(where:{$0.isVisible}) else { return }
+        malloc_zone_pressure_relief(nil,0)
     }
     private func settingsDidChange() {
         let directory = AppSettings.shared.historyDirectory
         if directory != lastHistoryDirectory {
             editors.forEach{$0.historyEntry = nil}
             lastHistoryDirectory = directory
-            history.reload()
         }
-        shortcuts.refresh();settings.refresh();refreshWelcomeShortcuts()
-    }
-    private func refreshWelcomeShortcuts() {
-        welcomeCapture?.title = "Capture  \(AppSettings.shared.captureShortcut.display)"
-        welcomeShortcutNote?.title = shortcuts.captureError == nil ? "Settings" : "Could not register \(AppSettings.shared.captureShortcut.display). Open Settings."
-        welcomeShortcutNote?.contentTintColor = shortcuts.captureError == nil ? .secondaryLabelColor : .systemOrange
+        shortcuts.refresh();settings.refresh();home?.refreshShortcut()
     }
     static func backgroundImage(for id:String?) -> CGImage? {
         guard let id,UUID(uuidString:id) != nil else { return nil }
@@ -204,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if quickCopy { self.copyPrepared(prepared) }
                 else {
                     let entry = historyDirectory == AppSettings.shared.historyDirectory ? historyEntry : nil
-                    self.present(prepared.source,state:prepared.state,title:prepared.title,historyEntry:entry,preparedPreview:prepared.preview,preparedAnalysis:prepared.analysis)
+                    self.present(prepared.source,state:prepared.state,title:prepared.title,historyEntry:entry,preparedPreview:prepared.preview,preparedAnalysis:prepared.analysis,scale:prepared.scale)
                 }
             case .failure(let error):self.showError(error)
             }
@@ -222,14 +241,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func finishLoading() { loadingTask?.cancel();loadingTask = nil;loadingWindow?.close();loadingWindow = nil;updater.workStateDidChange() }
     private func copyPrepared(_ prepared:PreparedDocument) {
         guard let output = prepared.quickCopyOutput else { return }
-        let board = NSPasteboard.general;board.clearContents()
-        guard board.writeObjects([NSImage(cgImage:output,size:CGSize(width:output.width,height:output.height))]) else { showError(VelinshotError.invalidImage("Clipboard is busy. Try again."));return }
+        let size = ClipboardImage.pointSize(of:output,source:prepared.source,state:prepared.state,scale:prepared.scale)
+        guard ClipboardImage.write(output,pointSize:size,to:.general) else { showError(VelinshotError.invalidImage("Clipboard is busy. Try again."));return }
         var entry:HistoryEntry?,historyError:Error?
         if AppSettings.shared.historyEnabled {
-            do { entry = try HistoryStore(directory:AppSettings.shared.historyDirectory).save(image:prepared.source,state:prepared.state) }
+            do { entry = try HistoryStore(directory:AppSettings.shared.historyDirectory).save(image:prepared.source,state:prepared.state,scale:prepared.scale);NotificationCenter.default.post(name:HomeController.historyChanged,object:nil) }
             catch { historyError = error }
         }
-        lastClosed = ClosedScreenshot(image:prepared.source,state:prepared.state,title:prepared.title,historyEntry:entry,historyDirectory:AppSettings.shared.historyDirectory)
+        rememberClosed(prepared.source,state:prepared.state,title:prepared.title,historyEntry:entry,scale:prepared.scale)
         if AppSettings.shared.sound { NSSound(named:"Pop")?.play() }
         if let historyError {
             let alert = NSAlert();alert.messageText = "Copied, but history was not saved";alert.informativeText = historyError.localizedDescription+" Choose another history folder in Settings. You can still reopen the screenshot from File → Reopen Closed Screenshot.";alert.runModal()
@@ -249,16 +268,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let alert = NSAlert();alert.messageText = "No image on the clipboard";alert.informativeText = "Copy an image first, or choose Open Image to edit a file.";alert.runModal()
     }
     @objc func showSettings() { settings.showWindow(nil) }
-    @objc func showHistory() { history.showWindow(nil) }
     @objc func save() { activeEditor?.saveImage() }
     @objc func saveOriginal() { activeEditor?.saveImage(original:true) }
     @objc func copyOriginal() { activeEditor?.copyImage(original:true) }
     @objc func share() { if let editor = activeEditor,let root = editor.window?.contentView { editor.shareScreenshot(root) } }
     @objc func recognizeText() { activeEditor?.recognizeText() }
     @objc func reopenClosed() {
-        guard let lastClosed else { return }
-        let entry = lastClosed.historyDirectory == AppSettings.shared.historyDirectory ? lastClosed.historyEntry : nil
-        present(lastClosed.image,state:lastClosed.state,title:lastClosed.title,historyEntry:entry)
+        guard canReopenClosed else { return }
+        closedQueue.async { [weak self,closedStore] in
+            let result = Result { try closedStore.load() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(let stored?):
+                    let entry = stored.screenshot.historyDirectory?.standardizedFileURL == self.preferences.historyDirectory.standardizedFileURL ? stored.screenshot.historyEntry : nil
+                    self.present(stored.image,state:stored.screenshot.state,title:stored.screenshot.title,historyEntry:entry,scale:stored.screenshot.pointScale)
+                case .success(nil):self.canReopenClosed = false
+                case .failure(let error):self.canReopenClosed = false;self.closedQueue.async { [closedStore = self.closedStore] in closedStore.clear() };self.showError(error)
+                }
+            }
+        }
     }
     @objc func copy(_ sender:Any?) { activeEditor?.copyImage() }
     @objc func undo(_ sender:Any?) { activeEditor?.undoEdit() }
@@ -266,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func validateMenuItem(_ menuItem:NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(checkUpdates):return updater.canCheckForUpdates
-        case #selector(reopenClosed):return lastClosed != nil
+        case #selector(reopenClosed):return canReopenClosed
         case #selector(save),#selector(saveOriginal),#selector(copyOriginal),#selector(share),#selector(recognizeText):return activeEditor != nil
         case #selector(undo(_:)):return activeEditor?.canUndo ?? false
         case #selector(redo(_:)):return activeEditor?.canRedo ?? false
@@ -282,7 +311,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     @objc func shortcutHelp() {
         let alert = NSAlert();alert.messageText = "A shorter way to share."
-        alert.informativeText = "Capture: \(AppSettings.shared.captureShortcut.display)\nCapture selection: drag an area; Space for a window; Esc cancels\nCopy: C or ⌘C\nSave with destination picker: S or ⌘S\nUndo / redo: ⌘Z / ⇧⌘Z\nDraw D · Arrow A · Box R · Ellipse E · Text T\nHighlight H · Blur B · Redact K · Number N · Crop X\nSelect V · Line L · Delete removes selected mark\nFit ⌘0 · Zoom ⌘+ / ⌘−\n\nLetter shortcuts stay out of the way while typing text."
+        let map = AppSettings.shared.editorShortcuts
+        func keys(_ action:EditorAction) -> String { map.keys(for:action).map(\.display).joined(separator:" or ") }
+        func tools(_ list:[EditorTool]) -> String { list.map { "\($0.name) \(keys($0.action))" }.joined(separator:" · ") }
+        alert.informativeText = "Capture: \(AppSettings.shared.captureShortcut.display)\nCapture selection: drag an area; Space for a window; Esc cancels\nCopy: \(keys(.copy))\nSave with destination picker: \(keys(.save))\nUndo / redo: ⌘Z / ⇧⌘Z\n\(tools([.pen,.arrow,.rectangle,.ellipse,.text]))\n\(tools([.highlighter,.blur,.redact,.number,.crop]))\n\(tools([.select,.line])) · Delete removes selected mark\nFit ⌘0 · Zoom ⌘+ / ⌘−\n\nChange Editor shortcuts in Settings. Letter shortcuts stay out of the way while typing text."
         alert.runModal()
     }
     @objc private func checkUpdates() {

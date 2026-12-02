@@ -57,7 +57,7 @@ public sealed class Annotation
     public AnnotationKind Kind { get; set; }
     [JsonConverter(typeof(PointListConverter))]
     public List<Point> Points { get; set; } = new();
-    public Rgba Color { get; set; } = Rgba.FromHex("6757DA");
+    public Rgba Color { get; set; } = MarkupStyle.DefaultColor;
     public double LineWidth { get; set; } = 5;
     public string Text { get; set; } = "";
     public double FontSize { get; set; } = 28;
@@ -67,7 +67,7 @@ public sealed class Annotation
     public Annotation(AnnotationKind kind, IEnumerable<Point> points, Rgba? color = null, double lineWidth = 5,
                       string text = "", double fontSize = 28)
     {
-        Kind = kind; Points = points.ToList(); Color = color ?? Rgba.FromHex("6757DA");
+        Kind = kind; Points = points.ToList(); Color = color ?? MarkupStyle.DefaultColor;
         LineWidth = lineWidth; Text = text; FontSize = fontSize;
     }
 

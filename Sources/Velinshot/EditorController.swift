@@ -18,12 +18,15 @@ final class EditorWindow: NSWindow {
 final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     let canvas: CanvasView
     let source: CGImage
+    /// Pixels per on-screen point of the source, so a copy pastes at its true size.
+    let sourceScale: CGFloat
+    var pasteboard = NSPasteboard.general
     var onClose: (() -> Void)?
     var onCapture: (() -> Void)?
     var onOpen: (() -> Void)?
     var onPaste: (() -> Void)?
     var onSettings: (() -> Void)?
-    var onHistory: (() -> Void)?
+    var onHome: (() -> Void)?
     var onImportURL: ((URL) -> Void)?
     var onImportData: ((Data) -> Void)?
     var historyEntry: HistoryEntry?
@@ -32,6 +35,9 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     private var textEditingActive = false
     private var toolButtons: [EditorTool: NSButton] = [:]
     private weak var moreToolsButton:StudioButton?
+    private weak var copyButton:StudioButton?
+    private weak var saveButton:StudioButton?
+    private var settingsObserver:NSObjectProtocol?
     private weak var moreActionsButton:StudioButton?
     private weak var advancedFrameSection:NSView?
     private weak var advancedFrameButton:StudioButton?
@@ -51,6 +57,12 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     private weak var resetCropButton:NSButton?
     private var annotationWidth:NSSegmentedControl?
     private var annotationFont:NSPopUpButton?
+    private static let strokeWidths = [3.0,6,12],fontSizes = [24.0,36,48,72,96]
+    /// The current Size step per tool; pressing the active tool's key again advances it.
+    private var sizeSteps:[EditorTool:SizeStep] = [.arrow:.medium,.text:.medium]
+    /// Stroke width for tools other than the arrow, whose width follows its Size step.
+    private var strokeWidth = 6.0
+    private var markupKind:AnnotationKind?
     private weak var markupSection:NSView?
     private var undoButton:NSButton?
     private var redoButton:NSButton?
@@ -88,11 +100,11 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     private var loadedBackgroundID:String?
     private var pendingBackgroundID:String?
 
-    init(source: CGImage, state: EditState? = nil, title: String = "Screenshot", preparedPreview:ImagePreview? = nil, preparedAnalysis:DocumentAnalysis = DocumentAnalysis(), preferences:AppSettings = .shared, supportDirectory:URL = AppSettings.supportDirectory) {
+    init(source: CGImage, state: EditState? = nil, title: String = "Screenshot", preparedPreview:ImagePreview? = nil, preparedAnalysis:DocumentAnalysis = DocumentAnalysis(), sourceScale:CGFloat = 1, preferences:AppSettings = .shared, supportDirectory:URL = AppSettings.supportDirectory) {
         self.preferences = preferences;self.supportDirectory = supportDirectory
         self.analysis = preparedAnalysis
         self.presetStore = PresetStore(fileURL:supportDirectory.appendingPathComponent("presets.json"))
-        self.source = source
+        self.source = source;self.sourceScale = sourceScale
         let initial:EditState
         if let state { initial = state }
         else { let prepared = NewDocument.prepare(source:source,style:preferences.style);initial = prepared.state;self.analysis = prepared.analysis }
@@ -112,6 +124,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         editorUndo.levelsOfUndo = 100
         window.onKey = { [weak self] in self?.handleKey($0) ?? false }
         buildInterface()
+        settingsObserver = NotificationCenter.default.addObserver(forName:AppSettings.changed,object:preferences,queue:.main) { [weak self] _ in self?.refreshShortcutHints() }
         canvas.onCommit = { [weak self] before, after in self?.commit(before:before,after:after) }
         canvas.onGestureEnd = { [weak self] in self?.scheduleInsetRefresh() }
         canvas.onError = { [weak self] in self?.setStatus($0.localizedDescription,error:true) }
@@ -126,8 +139,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
             guard let annotation else { return }
             self.annotationColorWell.color = annotation.color.nsColor
             self.canvas.annotationColor = annotation.color;self.canvas.lineWidth = annotation.lineWidth;self.canvas.fontSize = annotation.fontSize
-            self.annotationWidth?.selectedSegment = [3.0,6,12].firstIndex(of:annotation.lineWidth) ?? -1
-            self.annotationFont?.selectItem(at:[24.0,36,48,72,96].firstIndex(of:annotation.fontSize) ?? 1)
+            self.syncMarkupSize()
         }
         loadBackground()
         loadPresets()
@@ -146,6 +158,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         NSApp.activate(ignoringOtherApps:true)
         window?.makeFirstResponder(canvas)
     }
+    deinit { if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) } }
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
         if textEditingActive || (window.firstResponder as? NSTextView)?.isEditable == true { return fieldUndo }
         return editorUndo
@@ -155,8 +168,10 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         persistHistory()
         userIsClosing = true
         analysisWork.cancel();backgroundWork.cancel()
-        infoWindow?.close()
+        infoWindow?.close();sharePicker = nil
         onClose?()
+        // Nothing can undo into a closed Editor; dropping the stacks frees every captured state at once.
+        editorUndo.removeAllActions(withTarget:self);editorUndo.removeAllActions();fieldUndo.removeAllActions()
     }
     func windowDidResignKey(_ notification:Notification) { canvas.finishPointerGesture() }
     private func buildInterface() {
@@ -178,7 +193,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         let undo = StudioButton(symbol:"arrow.uturn.backward") { [weak self] in self?.undoEdit() };undo.toolTip = "Undo (⌘Z)";undoButton = undo
         let redo = StudioButton(symbol:"arrow.uturn.forward") { [weak self] in self?.redoEdit() };redo.toolTip = "Redo (⇧⌘Z)";redoButton = redo
         let capture = StudioButton("Capture",symbol:"viewfinder") { [weak self] in self?.onCapture?() };capture.toolTip = "New capture"
-        let more = StudioButton("More",symbol:"ellipsis") {};more.actionHandler = { [weak self,weak more] in if let more { self?.showMore(more) } };more.toolTip = "Fit, copy image text, share, open, history and settings";more.setAccessibilityLabel("More actions");moreActionsButton = more
+        let more = StudioButton("More",symbol:"ellipsis") {};more.actionHandler = { [weak self,weak more] in if let more { self?.showMore(more) } };more.toolTip = "Fit, copy image text, share, open, Home and settings";more.setAccessibilityLabel("More actions");moreActionsButton = more
         let spacer = NSView();spacer.setContentHuggingPriority(.defaultLow,for:.horizontal)
         let actions = NSStackView(views:[capture,undo,redo,more]);actions.spacing = 6;actions.identifier = .init("editor.header.actions")
         let headerStack = NSStackView(views:[icon,titleGroup,spacer,actions]);headerStack.spacing = 10;headerStack.alignment = .centerY
@@ -201,7 +216,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         let order:[EditorTool] = [.select,.arrow,.rectangle,.text,.highlighter,.redact,.crop]
         for tool in order {
             let button = StudioButton(symbol:tool.symbol,kind:.tool) { [weak self] in self?.setTool(tool) }
-            button.toolTip = tool.title;button.setAccessibilityLabel(tool.title);button.setButtonType(.pushOnPushOff)
+            button.setButtonType(.pushOnPushOff)
             button.widthAnchor.constraint(equalToConstant:StudioMetrics.toolTarget).isActive = true
             toolButtons[tool] = button;tools.addArrangedSubview(button)
         }
@@ -210,9 +225,9 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         moreTools.setButtonType(.pushOnPushOff);moreTools.showsMenuIndicator = true
         moreTools.widthAnchor.constraint(equalToConstant:StudioMetrics.toolTarget).isActive = true
         moreTools.identifier = .init("editor.more-tools");moreToolsButton = moreTools;tools.addArrangedSubview(moreTools)
-        setTool(.select)
-        let copy = StudioButton("Copy",symbol:"doc.on.doc",kind:.primary,shortcut:"C") { [weak self] in self?.copyImage() };copy.setAccessibilityLabel("Copy screenshot");copy.toolTip = "Copy and close (C or ⌘C)"
-        let save = StudioButton("Save",symbol:"square.and.arrow.down",kind:.secondary,shortcut:"S") { [weak self] in self?.saveImage() };save.setAccessibilityLabel("Save screenshot");save.toolTip = "Choose where to save (S or ⌘S)"
+        let copy = StudioButton("Copy",symbol:"doc.on.doc",kind:.primary) { [weak self] in self?.copyImage() };copy.setAccessibilityLabel("Copy screenshot");copyButton = copy
+        let save = StudioButton("Save",symbol:"square.and.arrow.down",kind:.secondary) { [weak self] in self?.saveImage() };save.setAccessibilityLabel("Save screenshot");saveButton = save
+        refreshShortcutHints();setTool(.select)
         let drag = DragExportButton();drag.imageProvider = { [weak self] in
             guard let self else { throw VelinshotError.renderingFailed };return try self.renderedImage()
         };drag.onError = { [weak self] in self?.showError($0) };drag.controlSize = .small
@@ -237,7 +252,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         let text = NSMenuItem(title:"Copy Image Text…",action:#selector(requestImageText),keyEquivalent:"");text.target = self;text.image = Brand.symbol("text.viewfinder");text.isEnabled = !recognizingText;menu.addItem(text)
         let share = NSMenuItem(title:"Share Screenshot…",action:#selector(requestShare),keyEquivalent:"");share.target = self;share.image = Brand.symbol("square.and.arrow.up");menu.addItem(share)
         menu.addItem(.separator())
-        let entries:[(String,Selector,String)] = [("Open Image…",#selector(requestOpen),"o"),("Open from Clipboard",#selector(requestPaste),"v"),("Screenshot History…",#selector(requestHistory),""),("Settings…",#selector(requestSettings),",")]
+        let entries:[(String,Selector,String)] = [("Open Image…",#selector(requestOpen),"o"),("Open from Clipboard",#selector(requestPaste),"v"),("Home",#selector(requestHome),""),("Settings…",#selector(requestSettings),",")]
         for (title,action,key) in entries { let item = NSMenuItem(title:title,action:action,keyEquivalent:key);item.target = self;menu.addItem(item) }
         return menu
     }
@@ -248,7 +263,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     func makeMoreToolsMenu() -> NSMenu {
         let menu = NSMenu(title:"More tools");menu.autoenablesItems = false
         for tool in [EditorTool.pen,.line,.ellipse,.number,.blur] {
-            let item = NSMenuItem(title:tool.title,action:#selector(chooseMoreTool),keyEquivalent:"")
+            let item = NSMenuItem(title:title(tool),action:#selector(chooseMoreTool),keyEquivalent:"")
             item.target = self;item.representedObject = tool.rawValue;item.image = Brand.symbol(tool.symbol)
             item.state = canvas.tool == tool ? .on : .off;menu.addItem(item)
         }
@@ -258,19 +273,33 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         guard let raw = sender.representedObject as? String,let tool = EditorTool(rawValue:raw) else { return }
         setTool(tool)
     }
+    private func title(_ tool:EditorTool) -> String { tool.title(in:preferences.editorShortcuts) }
+    /// Tool tooltips, labels and the Copy and Save hints follow the current Editor shortcuts.
+    private func refreshShortcutHints() {
+        let map = preferences.editorShortcuts
+        for (tool,button) in toolButtons { let title = tool.title(in:map);button.toolTip = title;button.setAccessibilityLabel(title) }
+        func keys(_ action:EditorAction) -> String { map.keys(for:action).map(\.display).joined(separator:" or ") }
+        for (button,action,hint) in [(copyButton,EditorAction.copy,"Copy and close"),(saveButton,.save,"Choose where to save")] {
+            guard let button else { continue }
+            let primary = map.keys(for:action).first?.display
+            button.shortcut = primary;button.toolTip = primary == nil ? hint : "\(hint) (\(keys(action)))"
+            button.invalidateIntrinsicContentSize();button.needsDisplay = true
+        }
+        updateMoreToolsButton()
+    }
     private func updateMoreToolsButton() {
         let selected = toolButtons[canvas.tool] == nil
         moreToolsButton?.state = selected ? .on : .off
-        moreToolsButton?.toolTip = selected ? "More tools · \(canvas.tool.title) selected" : "More tools · Draw, Line, Ellipse, Number and Blur"
+        moreToolsButton?.toolTip = selected ? "More tools · \(title(canvas.tool)) selected" : "More tools · Draw, Line, Ellipse, Number and Blur"
         moreToolsButton?.setAccessibilityLabel("More tools")
-        moreToolsButton?.setAccessibilityValue(selected ? "\(canvas.tool.title) selected" : "No secondary tool selected")
+        moreToolsButton?.setAccessibilityValue(selected ? "\(title(canvas.tool)) selected" : "No secondary tool selected")
     }
     @objc private func requestFit() { canvas.fit();window?.makeFirstResponder(canvas) }
     @objc private func requestImageText() { recognizeText() }
     @objc private func requestShare() { if let sender = moreActionsButton { shareScreenshot(sender) } }
     @objc private func requestOpen() { onOpen?() }
     @objc private func requestPaste() { onPaste?() }
-    @objc private func requestHistory() { onHistory?() }
+    @objc private func requestHome() { onHome?() }
     @objc private func requestSettings() { onSettings?() }
     private func buildInspector() -> NSView {
         let panel = StudioSurface()
@@ -412,7 +441,9 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     }
     func setTool(_ tool:EditorTool) {
         canvas.finishText();canvas.finishPointerGesture();canvas.tool = tool
-        updateInspectorContext(nil)
+        if tool == .arrow { canvas.lineWidth = MarkupStyle.arrowWidth(sizeStep(for:.arrow)) } else if tool != .select { canvas.lineWidth = strokeWidth }
+        if tool == .text { canvas.fontSize = MarkupStyle.textSize(sizeStep(for:.text)) }
+        updateInspectorContext(nil);syncMarkupSize()
         if let scroll = inspectorScroll { scroll.contentView.scroll(to:.zero);scroll.reflectScrolledClipView(scroll.contentView) }
         for (kind,button) in toolButtons {
             button.state = kind == tool ? .on : .off
@@ -420,7 +451,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         }
         updateMoreToolsButton()
         window?.makeFirstResponder(canvas)
-        setStatus(tool.title)
+        setStatus(title(tool))
     }
     private func updateInspectorContext(_ annotation:Annotation?) {
         let active = annotation != nil || ![.select,.crop].contains(canvas.tool)
@@ -429,6 +460,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         let index = inspectorTabs?.selectedSegment ?? 0
         for (pageIndex,page) in inspectorPages.enumerated() { page.isHidden = active || pageIndex != index }
         let kind = annotation?.kind ?? canvas.tool.annotationKind
+        markupKind = kind
         markupDescription.stringValue = kind?.rawValue.capitalized ?? canvas.tool.rawValue.capitalized
         let blur = kind == .blur
         annotationColorRow?.isHidden = blur
@@ -436,7 +468,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         markupGuidance.stringValue = annotation == nil ? "Drag over the image to blur an area." : "Adjust strength below, or move and resize the selected area."
         annotationFont?.isHidden = kind != .text && kind != .number
         annotationWidth?.isHidden = kind == .text || kind == .number || kind == .redact
-        let widthLabels = blur ? ["Soft","Medium","Strong"] : ["Thin","Medium","Bold"]
+        let widthLabels = blur ? ["Soft","Medium","Strong"] : kind == .arrow ? SizeStep.allCases.map(\.title) : ["Thin","Medium","Bold"]
         for segmentIndex in widthLabels.indices { annotationWidth?.setLabel(widthLabels[segmentIndex],forSegment:segmentIndex) }
         annotationWidth?.setAccessibilityLabel(blur ? "Blur strength" : "Annotation stroke width")
     }
@@ -521,8 +553,38 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         change{$0.style.insetColor = RGBA(sender.color);$0.style.autoInsetColor = false}
     }
     @objc private func annotationColorChanged(_ sender:NSColorWell) { canvas.annotationColor = RGBA(sender.color);canvas.changeSelection(color:canvas.annotationColor) }
-    @objc private func widthChanged(_ sender:NSSegmentedControl) { canvas.lineWidth = [3.0,6,12][sender.selectedSegment];canvas.changeSelection(lineWidth:canvas.lineWidth) }
-    @objc private func fontChanged(_ sender:NSPopUpButton) { canvas.fontSize = [24.0,36,48,72,96][sender.indexOfSelectedItem];canvas.changeSelection(fontSize:canvas.fontSize) }
+    @objc private func widthChanged(_ sender:NSSegmentedControl) {
+        guard let step = SizeStep(rawValue:sender.selectedSegment) else { return }
+        if markupKind == .arrow { sizeSteps[.arrow] = step;canvas.lineWidth = MarkupStyle.arrowWidth(step) }
+        else { strokeWidth = Self.strokeWidths[step.rawValue];canvas.lineWidth = strokeWidth }
+        canvas.changeSelection(lineWidth:canvas.lineWidth)
+    }
+    @objc private func fontChanged(_ sender:NSPopUpButton) {
+        canvas.fontSize = Self.fontSizes[sender.indexOfSelectedItem]
+        if markupKind == .text,MarkupStyle.textSizes.contains(canvas.fontSize) { sizeSteps[.text] = SizeStep.nearest(canvas.fontSize,in:MarkupStyle.textSizes) }
+        canvas.changeSelection(fontSize:canvas.fontSize)
+    }
+    func sizeStep(for tool:EditorTool) -> SizeStep { sizeSteps[tool] ?? .medium }
+    private func syncMarkupSize() {
+        annotationWidth?.selectedSegment = (markupKind == .arrow ? MarkupStyle.arrowWidths : Self.strokeWidths).firstIndex(of:canvas.lineWidth) ?? -1
+        annotationFont?.selectItem(at:Self.fontSizes.firstIndex(of:canvas.fontSize) ?? 1)
+    }
+    /// Pressing the arrow or text key again steps its Size step: Small, Medium, Large, then Small.
+    /// A selected mark of that kind resizes through the undoable edit; otherwise the next mark uses the step.
+    private func stepSize(_ tool:EditorTool) -> Bool {
+        guard let kind = tool.annotationKind,kind == .arrow || kind == .text else { return false }
+        let selected = canvas.selectedAnnotation.flatMap { $0.kind == kind ? $0 : nil }
+        guard canvas.tool == tool || selected != nil else { return false }
+        let sizes = kind == .arrow ? MarkupStyle.arrowWidths : MarkupStyle.textSizes
+        let current = selected.map { SizeStep.nearest(kind == .arrow ? $0.lineWidth : $0.fontSize,in:sizes) } ?? sizeStep(for:tool)
+        let step = current.next,size = sizes[step.rawValue]
+        sizeSteps[tool] = step
+        if kind == .arrow { canvas.lineWidth = size } else { canvas.fontSize = size }
+        if selected != nil { if kind == .arrow { canvas.changeSelection(lineWidth:size) } else { canvas.changeSelection(fontSize:size) } }
+        syncMarkupSize()
+        canvas.showSizeLabel("\(kind.rawValue.capitalized): \(step.title)")
+        return true
+    }
     @objc private func watermarkPositionChanged(_ sender:NSPopUpButton) { change{$0.style.watermarkPosition = WatermarkPosition.allCases[sender.indexOfSelectedItem]} }
     @objc private func watermarkColorChanged(_ sender:NSColorWell) { change{$0.style.watermarkColor = RGBA(sender.color)} }
     func controlTextDidChange(_ notification:Notification) {
@@ -749,9 +811,8 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         do {
             let image:CGImage
             if original { image = source } else { image = try renderedImage() }
-            let board = NSPasteboard.general
-            board.clearContents()
-            guard board.writeObjects([NSImage(cgImage:image,size:CGSize(width:image.width,height:image.height))]) else {
+            let size = ClipboardImage.pointSize(of:image,source:source,state:original ? nil : canvas.state,scale:sourceScale)
+            guard ClipboardImage.write(image,pointSize:size,to:pasteboard) else {
                 setStatus("Clipboard is busy. Try copying again.",error:true);return
             }
             let historyOK = persistHistory();playSound()
@@ -803,7 +864,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         guard preferences.historyEnabled else { return true }
         do {
             if let entry = historyEntry { try historyStore.update(entry,state:canvas.state) }
-            else { historyEntry = try historyStore.save(image:source,state:canvas.state) }
+            else { historyEntry = try historyStore.save(image:source,state:canvas.state,scale:sourceScale);NotificationCenter.default.post(name:HomeController.historyChanged,object:nil) }
             return true
         } catch { historyFailure = error.localizedDescription;setStatus("History could not be saved: \(error.localizedDescription)",error:true);return false }
     }
@@ -841,31 +902,44 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     }
     private func handleKey(_ event:NSEvent) -> Bool {
         if let responder = window?.firstResponder as? NSTextView,responder.isEditable { return false }
-        let flags = event.modifierFlags.intersection([.command,.control,.option,.shift])
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if flags == .command {
-            switch key {
-            case "c":copyImage();return true
-            case "s":saveImage();return true
-            case "z":undoEdit();return true
-            case "o":onOpen?();return true
-            case "v":onPaste?();return true
-            case "a":setTool(.select);return true
-            case "+","=":canvas.changeZoom(1.2);return true
-            case "-":canvas.changeZoom(1/1.2);return true
-            case "0":canvas.fit();return true
-            case "1","2","3":if let index = Int(key) { showInspectorSection(index-1) };return true
-            default:return false
+        let key = EditorKey(event:event),map = preferences.editorShortcuts
+        if let command = map.fixedCommand(for:key) {
+            switch command {
+            case .undo:undoEdit()
+            case .redo:redoEdit()
+            case .open:onOpen?()
+            case .paste:onPaste?()
+            case .selectAll:setTool(.select)
+            case .zoomIn:canvas.changeZoom(1.2)
+            case .zoomOut:canvas.changeZoom(1/1.2)
+            case .zoomToFit:canvas.fit()
+            case .inspectorSection(let index):showInspectorSection(index)
+            case .cancel:canvas.finishText(cancel:true);setTool(.select)
+            case .deleteSelection:canvas.deleteSelection()
+            case .nextMark:return false
             }
+            return true
         }
-        if flags == [.command,.shift],key == "z" { redoEdit();return true }
-        guard flags.isEmpty else { return false }
-        if event.keyCode == 51 || event.keyCode == 117 { canvas.deleteSelection();return true }
-        if event.keyCode == 53 { canvas.finishText(cancel:true);setTool(.select);return true }
-        if key == "c" { copyImage();return true };if key == "s" { saveImage();return true }
-        let tools:[String:EditorTool] = ["v":.select,"d":.pen,"a":.arrow,"r":.rectangle,"e":.ellipse,"t":.text,"h":.highlighter,"b":.blur,"k":.redact,"n":.number,"x":.crop,"l":.line]
-        if let tool = tools[key] { setTool(tool);return true }
-        return false
+        switch map.action(for:key) {
+        case .copy?:copyImage();return true
+        case .save?:saveImage();return true
+        case let action?:
+            guard let tool = EditorTool(rawValue:action.rawValue) else { return false }
+            if !stepSize(tool) { setTool(tool) };return true
+        case nil:return false
+        }
+    }
+}
+
+extension EditorKey {
+    /// The Editor key an AppKit key event means: special keys by name, others by their lowercased character.
+    init(event:NSEvent) {
+        let flags = event.modifierFlags
+        var modifiers:Modifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) };if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.option) { modifiers.insert(.option) };if flags.contains(.control) { modifiers.insert(.control) }
+        let named:[UInt16:EditorKey] = [53:.escape,51:.delete,117:.forwardDelete,48:.tab]
+        self.init(named[event.keyCode]?.key ?? event.charactersIgnoringModifiers ?? "",modifiers:modifiers)
     }
 }
 

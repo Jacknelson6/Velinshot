@@ -60,7 +60,7 @@ internal sealed class CanvasView : Canvas
     private Vector pan;
 
     public BitmapSource Source { get; }
-    public Rgba AnnotationColor { get; set; } = Rgba.FromHex("F05A6E");
+    public Rgba AnnotationColor { get; set; } = MarkupStyle.DefaultColor;
     public double LineWidth { get; set; } = 6;
     public double TextSize { get; set; } = 36;
 
@@ -178,7 +178,7 @@ internal sealed class CanvasView : Canvas
         if (annotation.Points.Count == 0) return Rect.Empty;
         var first = annotation.Points[0];
         if (annotation.Kind == AnnotationKind.Text)
-            return new Rect(first, TextMetrics.Measure(annotation.Text, Math.Max(6, annotation.FontSize), FontWeights.SemiBold));
+            return new Rect(first, TextMetrics.Measure(annotation.Text, MarkupStyle.TextSize(annotation.FontSize), MarkupStyle.TextWeight));
         if (annotation.Kind == AnnotationKind.Number)
             return new Rect(first.X - annotation.FontSize / 2, first.Y - annotation.FontSize / 2, annotation.FontSize, annotation.FontSize);
         double minX = annotation.Points.Min(p => p.X), minY = annotation.Points.Min(p => p.Y);

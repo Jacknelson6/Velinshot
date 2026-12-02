@@ -205,9 +205,15 @@ enum PlatformChecks {
         count += try ImageWorkChecks.run()
         count += try CanvasMarginChecks.run(directory:directory)
         count += try InsetAutomaticChecks.run(directory:directory)
+        count += try BalanceChecks.run(directory:directory)
         count += try CaptureChecks.run()
         count += try UpdaterChecks.run()
         count += try EditorChromeChecks.run(directory:directory)
+        count += try SizeStepChecks.run(directory:directory)
+        count += try ShortcutSettingsChecks.run(directory:directory)
+        count += try SharperOutputChecks.run(directory:directory)
+        count += try HomeChecks.run(directory:directory)
+        count += try MemoryChecks.run(directory:directory)
         print("\(count) platform integration checks passed in isolated settings and hidden native views.")
         return count
     }

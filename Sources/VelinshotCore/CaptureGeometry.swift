@@ -13,6 +13,8 @@ public enum CaptureGeometry {
     }
     public struct Part {
         public let displayID: UInt32
+        /// Top-left points within the display. `width` and `height` are the pixel size to capture: the
+        /// display's own native pixels, which equal `destinationRect`'s size when its scale is the plan's.
         public let sourceRect: CGRect
         public let destinationRect: CGRect
         public let width: Int
@@ -49,19 +51,30 @@ public enum CaptureGeometry {
             throw Failure.tooLarge
         }
         let width = max(1, Int(scaledWidth)), height = max(1, Int(scaledHeight))
+        // Every edge is snapped from the union's single rounding, so neighbours share an exact pixel edge
+        // (no gap, no overlap) and the outer edges land on the canvas bounds.
+        func edge(_ value: CGFloat, from origin: CGFloat, to end: CGFloat, limit: Int) -> CGFloat {
+            if value <= origin { return 0 }
+            if value >= end { return CGFloat(limit) }
+            return min(CGFloat(limit), max(0, ((value - origin) * scale).rounded()))
+        }
         let parts = selected.map { display -> Part in
             let part = display.frame.intersection(rect)
-            // Round shared boundaries once so adjacent mixed-scale displays have no pixel seam.
-            let left = ((part.minX - rect.minX) * scale).rounded()
-            let bottom = ((part.minY - rect.minY) * scale).rounded()
-            let right = ((part.maxX - rect.minX) * scale).rounded()
-            let top = ((part.maxY - rect.minY) * scale).rounded()
+            let left = edge(part.minX, from: rect.minX, to: rect.maxX, limit: width)
+            let right = edge(part.maxX, from: rect.minX, to: rect.maxX, limit: width)
+            let bottom = edge(part.minY, from: rect.minY, to: rect.maxY, limit: height)
+            let top = edge(part.maxY, from: rect.minY, to: rect.maxY, limit: height)
+            let destination = CGRect(x: left, y: bottom, width: right - left, height: top - bottom)
+            // A display at the output scale is copied 1:1; a lower-scale display is captured at its own
+            // native pixels and enlarged by the compositor, never by ScreenCaptureKit.
+            let native = display.scale == scale ? destination.size
+                : CGSize(width: (part.width * display.scale).rounded(), height: (part.height * display.scale).rounded())
             return Part(displayID: display.id,
                         sourceRect: CGRect(x: part.minX - display.frame.minX,
                                            y: display.frame.maxY - part.maxY,
                                            width: part.width, height: part.height),
-                        destinationRect: CGRect(x: left, y: bottom, width: right - left, height: top - bottom),
-                        width: max(1, Int(right - left)), height: max(1, Int(top - bottom)))
+                        destinationRect: destination,
+                        width: max(1, Int(native.width)), height: max(1, Int(native.height)))
         }
         return Plan(width: width, height: height, scale: scale, parts: parts)
     }

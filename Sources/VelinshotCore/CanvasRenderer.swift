@@ -328,27 +328,18 @@ public enum CanvasRenderer {
                     context.addLines(between: annotation.points)
                     context.strokePath()
                 }
-            case .line, .arrow:
+            case .line:
                 context.move(to: first)
                 context.addLine(to: last)
                 context.strokePath()
-                if annotation.kind == .arrow {
-                    let angle = atan2(last.y - first.y, last.x - first.x)
-                    let length = max(15, width * 4)
-                    context.move(to: CGPoint(x: last.x - cos(angle - .pi / 6) * length,
-                                            y: last.y - sin(angle - .pi / 6) * length))
-                    context.addLine(to: last)
-                    context.addLine(to: CGPoint(x: last.x - cos(angle + .pi / 6) * length,
-                                               y: last.y - sin(angle + .pi / 6) * length))
-                    context.strokePath()
-                }
+            case .arrow:
+                drawArrow(from: first, to: last, width: Double(width), color: annotation.color, context: context)
             case .rectangle:
                 context.stroke(rect)
             case .ellipse:
                 context.strokeEllipse(in: rect)
             case .text:
-                drawText(annotation.text, at: first, color: annotation.color.nsColor,
-                         size: min(512, max(6, annotation.fontSize)), context: context)
+                drawMarkupText(annotation.text, at: first, color: annotation.color, size: annotation.fontSize, context: context)
             case .number:
                 let diameter = CGFloat(max(24, min(512, annotation.fontSize * 1.55)))
                 context.fillEllipse(in: CGRect(x: first.x - diameter / 2, y: first.y - diameter / 2,
@@ -375,6 +366,67 @@ public enum CanvasRenderer {
                 }
             }
             context.restoreGState()
+        }
+    }
+
+    /// Draws `body` as one layer casting the soft markup shadow. Quartz shadow
+    /// parameters use base-space pixels, so scale them by the raster scale.
+    private static func withMarkupShadow(extent: Double, context: CGContext, _ body: () -> Void) {
+        let scale = hypot(context.ctm.a, context.ctm.c)
+        let shadow = MarkupStyle.shadow(extent: extent)
+        context.saveGState()
+        context.setShadow(offset: CGSize(width: 0, height: -CGFloat(shadow.offset) * scale), blur: CGFloat(shadow.blur) * scale,
+                          color: NSColor.black.withAlphaComponent(CGFloat(MarkupStyle.shadowAlpha)).cgColor)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        body()
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+
+    private static func drawArrow(from first: CGPoint, to last: CGPoint, width: Double, color: RGBA, context: CGContext) {
+        let polygon = MarkupStyle.arrowPolygon(from: first, to: last, width: width)
+        guard polygon.count > 2 else { return }
+        let path = CGMutablePath()
+        path.addLines(between: polygon)
+        path.closeSubpath()
+        withMarkupShadow(extent: width, context: context) {
+            // The outline is stroked at twice its visible width; the fill covers the inner half.
+            context.addPath(path)
+            context.setLineWidth(CGFloat(MarkupStyle.arrowOutline(width: width) * 2))
+            context.setLineJoin(.round)
+            context.setStrokeColor(MarkupStyle.outlineColor.cgColor)
+            context.strokePath()
+            context.addPath(path)
+            context.setFillColor(color.cgColor)
+            context.fillPath()
+        }
+    }
+
+    /// Heavy text with a white outline under the fill and the markup shadow.
+    /// `point` is the top-left of the first line, as in the Editor.
+    private static func drawMarkupText(_ string: String, at point: CGPoint, color: RGBA, size: Double, context: CGContext) {
+        guard !string.isEmpty else { return }
+        let font = MarkupStyle.textFont(size: size)
+        let fontSize = Double(font.pointSize)
+        let ascent = CTFontGetAscent(font as CTFont), lineHeight = MarkupStyle.lineHeight(font)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
+        ]
+        let lines = MarkupStyle.textLines(string).map { CTLineCreateWithAttributedString(NSAttributedString(string: $0, attributes: attributes)) }
+        withMarkupShadow(extent: MarkupStyle.textShadowExtent(fontSize: fontSize), context: context) {
+            context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            context.setLineWidth(CGFloat(MarkupStyle.textOutline(fontSize: fontSize) * 2))
+            context.setLineJoin(.round)
+            context.setStrokeColor(MarkupStyle.outlineColor.cgColor)
+            context.setFillColor(color.cgColor)
+            // Every outline first, so a line's outline never covers the fill above it.
+            for mode in [CGTextDrawingMode.stroke, .fill] {
+                context.setTextDrawingMode(mode)
+                for (index, line) in lines.enumerated() {
+                    context.textPosition = CGPoint(x: point.x, y: point.y + ascent + lineHeight * CGFloat(index))
+                    CTLineDraw(line, context)
+                }
+            }
         }
     }
 

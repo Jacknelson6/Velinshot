@@ -129,12 +129,39 @@ public static class CanvasRenderer
             if (multiply) Pixels.CompositeMultiply(canvas, layer, region.X, region.Y, 0.3);
             else Pixels.CompositeOver(canvas, layer, region.X, region.Y);
         }
+        // Arrows and text cast a soft drop shadow: a blurred, offset copy of their own painted
+        // silhouette (outline plus fill) at 40% black, composited just beneath them.
+        void Shadowed(Annotation annotation)
+        {
+            var region = DeviceRegion(MarkupBounds(annotation), markup, pixelWidth, pixelHeight);
+            if (region.Width <= 0 || region.Height <= 0) return;
+            var shape = Pixels.Render(region.Width, region.Height, context =>
+            {
+                context.PushTransform(new TranslateTransform(-region.X, -region.Y));
+                markup.Begin(context);
+                DrawAnnotation(context, annotation, markup);
+                markup.End(context);
+                context.Pop();
+            });
+            var (offset, blur) = MarkupStyle.Shadow(ShadowExtent(annotation));
+            var shadow = shape.Clone();
+            var data = shadow.Data;
+            for (var i = 0; i < data.Length; i += 4)
+            {
+                data[i] = 0; data[i + 1] = 0; data[i + 2] = 0;
+                data[i + 3] = (byte)Math.Round(data[i + 3] * MarkupStyle.ShadowAlpha);
+            }
+            Pixels.GaussianBlur(shadow, blur / 2 * markup.Scale, clampEdges: false);
+            Pixels.CompositeOver(canvas, shadow, region.X, region.Y + (int)Math.Round(offset * markup.Scale));
+            Pixels.CompositeOver(canvas, shape, region.X, region.Y);
+        }
         foreach (var annotation in state.Annotations)
         {
             if (annotation.Points.Count == 0) continue;
-            if (annotation.Kind != AnnotationKind.Highlighter) { run.Add(annotation); continue; }
+            var shadowed = annotation.Kind is AnnotationKind.Arrow or AnnotationKind.Text;
+            if (annotation.Kind != AnnotationKind.Highlighter && !shadowed) { run.Add(annotation); continue; }
             if (run.Count > 0) { Layer(run, false); run.Clear(); }
-            Layer(new[] { annotation }, true);
+            if (shadowed) Shadowed(annotation); else Layer(new[] { annotation }, true);
         }
         if (run.Count > 0) Layer(run, false);
 
@@ -286,16 +313,24 @@ public static class CanvasRenderer
         {
             case AnnotationKind.Text:
             {
+                var fontSize = MarkupStyle.TextSize(annotation.FontSize);
                 var size = TextMetrics.Measure(annotation.Text.Length > 20_000 ? annotation.Text[..20_000] : annotation.Text,
-                                               Math.Min(512, Math.Max(6, annotation.FontSize)), FontWeights.SemiBold);
-                return new Rect(points[0].X - 4, points[0].Y - 4, size.Width + 8 + size.Height, size.Height + 8);
+                                               fontSize, MarkupStyle.TextWeight);
+                var (offset, blur) = MarkupStyle.Shadow(MarkupStyle.TextShadowExtent(fontSize));
+                var margin = 4 + MarkupStyle.TextOutline(fontSize) + offset + blur * 1.5;
+                return new Rect(points[0].X - margin, points[0].Y - margin, size.Width + 2 * margin + size.Height, size.Height + 2 * margin);
             }
             case AnnotationKind.Number:
             {
                 var diameter = Math.Max(24, Math.Min(512, annotation.FontSize * 1.55)) + 4 + annotation.Text.Length * 8;
                 return new Rect(points[0].X - diameter, points[0].Y - diameter, diameter * 2, diameter * 2);
             }
-            case AnnotationKind.Arrow: grow = Math.Max(15, width * 4) + width; break;
+            case AnnotationKind.Arrow:
+            {
+                var (offset, blur) = MarkupStyle.Shadow(width);
+                grow = width * 2 + MarkupStyle.ArrowOutline(width) + offset + blur * 1.5;
+                break;
+            }
             case AnnotationKind.Highlighter: grow = Math.Max(12, width * 4) / 2 + width; break;
             case AnnotationKind.Blur:
             case AnnotationKind.Redact: grow = 1; break;
@@ -304,6 +339,10 @@ public static class CanvasRenderer
         box.Inflate(grow + 2, grow + 2);
         return box;
     }
+
+    private static double ShadowExtent(Annotation annotation) => annotation.Kind == AnnotationKind.Text
+        ? MarkupStyle.TextShadowExtent(MarkupStyle.TextSize(annotation.FontSize))
+        : Math.Min(512, Math.Max(0.5, annotation.LineWidth));
 
     private static Int32Rect DeviceRegion(Rect sourceBounds, MarkupContext markup, int pixelWidth, int pixelHeight)
     {
@@ -496,24 +535,22 @@ public static class CanvasRenderer
                 break;
             }
             case AnnotationKind.Line:
+                context.DrawLine(StrokePen(brush, width), first, last);
+                break;
             case AnnotationKind.Arrow:
             {
-                var pen = StrokePen(brush, width);
-                context.DrawLine(pen, first, last);
-                if (annotation.Kind == AnnotationKind.Arrow)
+                var polygon = MarkupStyle.ArrowPolygon(first, last, width);
+                if (polygon.Count < 3) break;
+                var geometry = new StreamGeometry();
+                using (var path = geometry.Open())
                 {
-                    var angle = Math.Atan2(last.Y - first.Y, last.X - first.X);
-                    var length = Math.Max(15, width * 4);
-                    var head = new StreamGeometry();
-                    using (var path = head.Open())
-                    {
-                        path.BeginFigure(new Point(last.X - Math.Cos(angle - Math.PI / 6) * length, last.Y - Math.Sin(angle - Math.PI / 6) * length), false, false);
-                        path.LineTo(last, true, true);
-                        path.LineTo(new Point(last.X - Math.Cos(angle + Math.PI / 6) * length, last.Y - Math.Sin(angle + Math.PI / 6) * length), true, true);
-                    }
-                    head.Freeze();
-                    context.DrawGeometry(null, pen, head);
+                    path.BeginFigure(polygon[0], true, true);
+                    path.PolyLineTo(polygon.Skip(1).ToList(), true, true);
                 }
+                geometry.Freeze();
+                // The outline is stroked at twice its visible width; the fill covers the inner half.
+                context.DrawGeometry(null, StrokePen(Brush(MarkupStyle.OutlineColor), MarkupStyle.ArrowOutline(width) * 2), geometry);
+                context.DrawGeometry(brush, null, geometry);
                 break;
             }
             case AnnotationKind.Rectangle:
@@ -523,10 +560,15 @@ public static class CanvasRenderer
                 context.DrawEllipse(null, StrokePen(brush, width), new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2), rect.Width / 2, rect.Height / 2);
                 break;
             case AnnotationKind.Text:
+            {
                 if (annotation.Text.Length == 0) break;
-                context.DrawText(TextMetrics.Format(Truncate(annotation.Text, 20_000), Math.Min(512, Math.Max(6, annotation.FontSize)),
-                                                    FontWeights.SemiBold, brush), first);
+                var size = MarkupStyle.TextSize(annotation.FontSize);
+                var geometry = TextMetrics.Format(Truncate(annotation.Text, 20_000), size, MarkupStyle.TextWeight, brush).BuildGeometry(first);
+                // Heavy text: every outline first, then the fill, so no outline covers another line's fill.
+                context.DrawGeometry(null, StrokePen(Brush(MarkupStyle.OutlineColor), MarkupStyle.TextOutline(size) * 2), geometry);
+                context.DrawGeometry(brush, null, geometry);
                 break;
+            }
             case AnnotationKind.Number:
             {
                 var diameter = Math.Max(24, Math.Min(512, annotation.FontSize * 1.55));

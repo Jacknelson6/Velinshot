@@ -6,6 +6,8 @@ public struct ImageMetadata: Equatable, Sendable {
     public let pixelSize: CGSize
     public let formatIdentifier: String
     public let encodedByteCount: Int
+    /// Pixels per on-screen point, from Retina resolution metadata (144 DPI is 2). Anything else is 1.
+    public var pointScale: CGFloat = 1
 }
 
 /// A display proxy with an original-pixel coordinate space. Its bitmap is
@@ -82,7 +84,8 @@ extension ImageLoader {
             size = orientation >= 5 ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
         }
         let metadata = ImageMetadata(pixelSize: size,
-            formatIdentifier: (CGImageSourceGetType(source) as String?) ?? "public.image", encodedByteCount: data.count)
+            formatIdentifier: (CGImageSourceGetType(source) as String?) ?? "public.image", encodedByteCount: data.count,
+            pointScale: pointScale(properties))
         return EncodedImageSource(data: data, metadata: metadata, fallbackImage: fallback)
     }
 
@@ -108,6 +111,15 @@ extension ImageLoader {
         guard (1...4096).contains(maximum) else {
             throw VelinshotError.invalidImage("Preview size must be between 1 and 4096 pixels.")
         }
+    }
+
+    /// Only whole Retina multiples of 72 DPI count, so print or Windows DPI never shrinks a pasted image.
+    private static func pointScale(_ properties: [CFString: Any]) -> CGFloat {
+        guard let x = (properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue, x.isFinite else { return 1 }
+        let y = (properties[kCGImagePropertyDPIHeight] as? NSNumber)?.doubleValue ?? x
+        guard abs(x - y) < 0.5 else { return 1 }
+        let scale = x / 72, whole = scale.rounded()
+        return abs(scale - whole) < 0.01 && (2...4).contains(whole) ? CGFloat(whole) : 1
     }
 
     private static func hasUncommonPixelAspect(_ properties: [CFString: Any]) -> Bool {

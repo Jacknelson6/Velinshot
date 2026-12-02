@@ -53,7 +53,7 @@ final class LatestImageWork<Output> {
 }
 
 enum ImageInput {
-    case file(URL),encoded(Data),image(CGImage)
+    case file(URL),encoded(Data),image(CGImage,scale:CGFloat)
 }
 
 struct PreparedDocument {
@@ -63,17 +63,35 @@ struct PreparedDocument {
     let title:String
     let quickCopyOutput:CGImage?
     let analysis:DocumentAnalysis
+    /// Pixels per on-screen point: the capture's display scale, or a file's Retina resolution metadata.
+    let scale:CGFloat
+}
+
+/// Copies keep every pixel but tell other apps the on-screen size, so a Retina capture pastes at its true size.
+enum ClipboardImage {
+    /// The canvas (crop, padding and all) at the source's on-screen size. Output scale and exact size only add
+    /// pixel density: points are rendered pixels divided by (source scale times the effective output scale).
+    static func pointSize(of image:CGImage,source:CGImage,state:EditState?,scale:CGFloat) -> CGSize {
+        let scale = scale.isFinite && scale > 0 ? scale : 1
+        let canvas = state.flatMap { try? CanvasRenderer.layout(sourceSize:CGSize(width:source.width,height:source.height),state:$0).canvasSize } ?? CGSize(width:image.width,height:image.height)
+        return CGSize(width:canvas.width/scale,height:canvas.height/scale)
+    }
+    static func write(_ image:CGImage,pointSize:CGSize,to board:NSPasteboard) -> Bool {
+        let bitmap = NSBitmapImageRep(cgImage:image);bitmap.size = pointSize
+        let picture = NSImage(size:pointSize);picture.addRepresentation(bitmap)
+        board.clearContents();return board.writeObjects([picture])
+    }
 }
 
 enum DocumentPreparation {
     static func prepare(_ input:ImageInput,style:CanvasStyle,state:EditState? = nil,title:String,quickCopy:Bool = false,ticket:ImageWorkTicket) throws -> PreparedDocument {
         guard !Thread.isMainThread else { throw VelinshotError.invalidImage("Image preparation needs the background worker. Try opening the image again.") }
         try ticket.checkpoint()
-        let source:CGImage
+        let source:CGImage,scale:CGFloat
         switch input {
-        case .file(let url):source = try ImageLoader.open(url:url).fullResolution()
-        case .encoded(let data):source = try ImageLoader.open(data:data).fullResolution()
-        case .image(let image):source = image
+        case .file(let url):let opened = try ImageLoader.open(url:url);source = try opened.fullResolution();scale = opened.metadata.pointScale
+        case .encoded(let data):let opened = try ImageLoader.open(data:data);source = try opened.fullResolution();scale = opened.metadata.pointScale
+        case .image(let image,let pointScale):source = image;scale = pointScale
         }
         try ticket.checkpoint()
         // Exact analysis finishes before the first editable geometry is installed.
@@ -84,7 +102,7 @@ enum DocumentPreparation {
         try ticket.checkpoint()
         let output = quickCopy ? try CanvasRenderer.render(source:source,state:preparedState,backgroundImage:AppDelegate.backgroundImage(for:preparedState.style.backgroundAssetID)) : nil
         try ticket.checkpoint()
-        return PreparedDocument(source:source,preview:preview,state:preparedState,title:title,quickCopyOutput:output,analysis:prepared.1)
+        return PreparedDocument(source:source,preview:preview,state:preparedState,title:title,quickCopyOutput:output,analysis:prepared.1,scale:scale)
     }
 }
 

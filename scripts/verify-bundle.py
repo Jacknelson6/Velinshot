@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate app contents and report the signature that is actually present."""
 import argparse
+import json
 from pathlib import Path
 import plistlib
 import subprocess
@@ -27,6 +28,18 @@ binary = bundle / 'Contents/MacOS/Velinshot'
 require(binary.is_file() and binary.stat().st_size > 100_000, 'App executable is missing or incomplete.')
 icon = bundle / 'Contents/Resources/AppIcon.icns'
 require(icon.is_file() and icon.stat().st_size > 1000, 'App icon is missing or incomplete.')
+require(info.get('CFBundleIconFile') == 'AppIcon', 'CFBundleIconFile must name AppIcon.icns for older macOS.')
+assets = bundle / 'Contents/Resources/Assets.car'
+icon_variants = 'AppIcon.icns only'
+if assets.exists() or 'CFBundleIconName' in info:
+    require(info.get('CFBundleIconName') == 'AppIcon', 'CFBundleIconName must name the AppIcon in Assets.car.')
+    require(assets.is_file() and assets.stat().st_size > 1000, 'Assets.car is missing or incomplete.')
+    renditions = json.loads(subprocess.run(['assetutil', '--info', str(assets)], check=True, capture_output=True, text=True).stdout)
+    appearances = {entry.get('Appearance') for entry in renditions[1:]
+                   if entry.get('Name') == 'AppIcon' and entry.get('AssetType') == 'IconImageStack'}
+    missing = {'NSAppearanceNameAqua', 'NSAppearanceNameDarkAqua', 'ISAppearanceTintable'} - appearances
+    require(not missing, f'Assets.car AppIcon lacks appearance stacks: {sorted(missing)}')
+    icon_variants = 'Assets.car light, dark and tintable AppIcon plus AppIcon.icns'
 subprocess.run(['codesign', '--verify', '--deep', '--strict', str(bundle)], check=True, capture_output=True)
 signature = subprocess.run(['codesign', '--display', '--verbose=4', str(bundle)],
                            check=True, capture_output=True, text=True).stderr
@@ -45,4 +58,4 @@ if args.require_updater:
     verify_production_binary(binary)
 total = sum(path.stat().st_size for path in bundle.rglob('*') if path.is_file())
 trust = '; notarization and Gatekeeper verified' if args.require_notarized else '; notarization not checked'
-print(f'Bundle verified: {total:,} bytes; stable identity, {signature_kind} signature, system frameworks plus pinned Sparkle 2.10.1{trust}.')
+print(f'Bundle verified: {total:,} bytes; {icon_variants}; stable identity, {signature_kind} signature, system frameworks plus pinned Sparkle 2.10.1{trust}.')

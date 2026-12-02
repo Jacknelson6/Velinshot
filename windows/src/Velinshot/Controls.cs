@@ -15,7 +15,7 @@ internal sealed class ColorButton : Button
 {
     private static readonly string[] Palette =
     {
-        "F05A6E", "EC687C", "F97316", "F7C45C", "FFD400", "2E9E5B",
+        "FF3B30", "EC687C", "F97316", "F7C45C", "FFD400", "2E9E5B",
         "1FA2A8", "3B82F6", "7160E8", "B7AEF8", "191A25", "8B8397", "FFFFFF", "000000"
     };
 
