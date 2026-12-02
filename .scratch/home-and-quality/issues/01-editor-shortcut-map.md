@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Core shortcut map model: defaults, fixed keys, lookup by key event, clash detection returning the clashing action, swap, reset, Codable round trip storing only overrides
-- [ ] Core tests cover every item above
-- [ ] Editor key handling asks the map which action a key means; fixed keys still handled first
-- [ ] 1 selects arrow, 2 selects text; A and T still work; ⌘1 to ⌘3 still switch inspector sections
-- [ ] In-app check: pressing 1 and 2 in an Editor selects arrow and text
+- [x] Core shortcut map model: defaults, fixed keys, lookup by key event, clash detection returning the clashing action, swap, reset, Codable round trip storing only overrides
+- [x] Core tests cover every item above
+- [x] Editor key handling asks the map which action a key means; fixed keys still handled first
+- [x] 1 selects arrow, 2 selects text; A and T still work; ⌘1 to ⌘3 still switch inspector sections
+- [x] In-app check: pressing 1 and 2 in an Editor selects arrow and text
 - [ ] scripts/check.sh passes

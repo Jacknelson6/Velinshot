@@ -94,6 +94,26 @@ enum EditorChromeChecks {
             guard let event = key(letter) else { throw VelinshotError.invalidImage("Missing shortcut event") }
             try check(window.onKey?(event) == true && editor.canvas.tool == tool,"\(letter.uppercased()) still selects \(tool.title)")
         }
+        for (digit,tool) in [("1",EditorTool.arrow),("2",.text)] {
+            editor.setTool(.select)
+            guard let event = key(digit) else { throw VelinshotError.invalidImage("Missing number shortcut event") }
+            try check(window.onKey?(event) == true && editor.canvas.tool == tool,"\(digit) selects \(tool.title)")
+        }
+        if let sections = all(root).compactMap({$0 as? NSSegmentedControl}).first(where:{$0.accessibilityLabel() == "Inspector section"}) {
+            for (digit,index) in [("1",0),("2",1),("3",2),("1",0)] {
+                guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[.command],timestamp:0,windowNumber:window.windowNumber,context:nil,characters:digit,charactersIgnoringModifiers:digit,isARepeat:false,keyCode:0) else { throw VelinshotError.invalidImage("Missing inspector shortcut event") }
+                try check(window.onKey?(event) == true && sections.selectedSegment == index && editor.canvas.tool == .select,"Command-\(digit) still switches the inspector section")
+            }
+        } else { throw VelinshotError.invalidImage("Inspector section control is missing") }
+        var remapped = preferences.editorShortcuts;try remapped.assign(EditorKey("p"),to:.pen,replacing:EditorKey("d"));preferences.editorShortcuts = remapped
+        try check(AppSettings(defaults:defaults).editorShortcuts == remapped,"remapped Editor shortcuts persist in preferences")
+        if let pKey = key("p"),let dKey = key("d") {
+            editor.setTool(.select)
+            try check(window.onKey?(dKey) == false && editor.canvas.tool == .select,"a remapped-away key no longer selects its tool")
+            try check(window.onKey?(pKey) == true && editor.canvas.tool == .pen,"the Editor follows a remapped tool key")
+        }
+        preferences.editorShortcuts = EditorShortcutMap()
+        try check(defaults.object(forKey:"editorShortcuts") == nil,"restoring defaults stores no overrides")
         func mouse(_ type:NSEvent.EventType,_ point:CGPoint) throws -> NSEvent {
             guard let event = NSEvent.mouseEvent(with:type,location:editor.canvas.convert(point,to:nil),modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1) else { throw VelinshotError.invalidImage("Missing editor gesture event") };return event
         }

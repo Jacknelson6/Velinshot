@@ -841,31 +841,42 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     }
     private func handleKey(_ event:NSEvent) -> Bool {
         if let responder = window?.firstResponder as? NSTextView,responder.isEditable { return false }
-        let flags = event.modifierFlags.intersection([.command,.control,.option,.shift])
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if flags == .command {
-            switch key {
-            case "c":copyImage();return true
-            case "s":saveImage();return true
-            case "z":undoEdit();return true
-            case "o":onOpen?();return true
-            case "v":onPaste?();return true
-            case "a":setTool(.select);return true
-            case "+","=":canvas.changeZoom(1.2);return true
-            case "-":canvas.changeZoom(1/1.2);return true
-            case "0":canvas.fit();return true
-            case "1","2","3":if let index = Int(key) { showInspectorSection(index-1) };return true
-            default:return false
+        let key = EditorKey(event:event),map = preferences.editorShortcuts
+        if let command = map.fixedCommand(for:key) {
+            switch command {
+            case .undo:undoEdit()
+            case .redo:redoEdit()
+            case .open:onOpen?()
+            case .paste:onPaste?()
+            case .selectAll:setTool(.select)
+            case .zoomIn:canvas.changeZoom(1.2)
+            case .zoomOut:canvas.changeZoom(1/1.2)
+            case .zoomToFit:canvas.fit()
+            case .inspectorSection(let index):showInspectorSection(index)
+            case .cancel:canvas.finishText(cancel:true);setTool(.select)
+            case .deleteSelection:canvas.deleteSelection()
+            case .nextMark:return false
             }
+            return true
         }
-        if flags == [.command,.shift],key == "z" { redoEdit();return true }
-        guard flags.isEmpty else { return false }
-        if event.keyCode == 51 || event.keyCode == 117 { canvas.deleteSelection();return true }
-        if event.keyCode == 53 { canvas.finishText(cancel:true);setTool(.select);return true }
-        if key == "c" { copyImage();return true };if key == "s" { saveImage();return true }
-        let tools:[String:EditorTool] = ["v":.select,"d":.pen,"a":.arrow,"r":.rectangle,"e":.ellipse,"t":.text,"h":.highlighter,"b":.blur,"k":.redact,"n":.number,"x":.crop,"l":.line]
-        if let tool = tools[key] { setTool(tool);return true }
-        return false
+        switch map.action(for:key) {
+        case .copy?:copyImage();return true
+        case .save?:saveImage();return true
+        case let action?:guard let tool = EditorTool(rawValue:action.rawValue) else { return false };setTool(tool);return true
+        case nil:return false
+        }
+    }
+}
+
+extension EditorKey {
+    /// The Editor key an AppKit key event means: special keys by name, others by their lowercased character.
+    init(event:NSEvent) {
+        let flags = event.modifierFlags
+        var modifiers:Modifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) };if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.option) { modifiers.insert(.option) };if flags.contains(.control) { modifiers.insert(.control) }
+        let named:[UInt16:EditorKey] = [53:.escape,51:.delete,117:.forwardDelete,48:.tab]
+        self.init(named[event.keyCode]?.key ?? event.charactersIgnoringModifiers ?? "",modifiers:modifiers)
     }
 }
 

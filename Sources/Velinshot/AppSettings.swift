@@ -88,6 +88,10 @@ final class AppSettings {
         get { shortcut("quickCopyShortcut", fallback: .quickCopy) }
         set { set(try? JSONEncoder().encode(newValue), "quickCopyShortcut") }
     }
+    var editorShortcuts: EditorShortcutMap {
+        get { guard let data = defaults.data(forKey:"editorShortcuts"),let map = try? JSONDecoder().decode(EditorShortcutMap.self,from:data) else { return EditorShortcutMap() };return map }
+        set { set(newValue.overrides.isEmpty ? nil : try? JSONEncoder().encode(newValue),"editorShortcuts") }
+    }
     var style: CanvasStyle {
         get {
             guard let data = defaults.data(forKey: "canvasStyle"), var style = try? JSONDecoder().decode(CanvasStyle.self, from: data) else { return CanvasStyle(autoInsetColor:autoInsetFill) }
