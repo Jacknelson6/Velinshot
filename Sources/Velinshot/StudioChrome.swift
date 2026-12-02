@@ -17,7 +17,7 @@ enum StudioPalette {
     static let canvas = NSColor(name:"Studio canvas") { appearance in
         appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
             ? NSColor(srgbRed:0.077,green:0.081,blue:0.103,alpha:1)
-            : NSColor(srgbRed:0.900,green:0.907,blue:0.938,alpha:1)
+            : NSColor.white
     }
     static let accent = NSColor(name:"Studio accent") { appearance in
         appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
