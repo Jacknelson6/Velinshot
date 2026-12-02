@@ -79,6 +79,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var textAnnotationIndex:Int?
     private var zoom: CGFloat = 1
     private var panOffset = CGPoint.zero
+    private lazy var sizeToast:StudioToast = { let toast = StudioToast();addSubview(toast);return toast }()
 
     init(source: CGImage, state: EditState, preparedPreview:ImagePreview? = nil) {
         self.source = source; self.state = state;self.previewSource = PreviewSourceCache(source:source,prepared:preparedPreview)
@@ -202,7 +203,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         }
         if annotation.kind == .number { return CGRect(x:first.x-annotation.fontSize/2,y:first.y-annotation.fontSize/2,width:annotation.fontSize,height:annotation.fontSize) }
         let xs = annotation.points.map(\.x), ys = annotation.points.map(\.y)
-        return CGRect(x: xs.min() ?? first.x, y: ys.min() ?? first.y, width: max(1,(xs.max() ?? first.x)-(xs.min() ?? first.x)),height:max(1,(ys.max() ?? first.y)-(ys.min() ?? first.y))).insetBy(dx: -annotation.lineWidth/2,dy:-annotation.lineWidth/2)
+        // An arrow head reaches one and a half widths either side of the shaft.
+        let reach = annotation.lineWidth * (annotation.kind == .arrow ? 1.5 : 0.5)
+        return CGRect(x: xs.min() ?? first.x, y: ys.min() ?? first.y, width: max(1,(xs.max() ?? first.x)-(xs.min() ?? first.x)),height:max(1,(ys.max() ?? first.y)-(ys.min() ?? first.y))).insetBy(dx: -reach,dy:-reach)
     }
     override func resetCursorRects() { addCursorRect(bounds,cursor: tool == .select ? .arrow : .crosshair) }
     override func keyDown(with event:NSEvent) {
@@ -356,6 +359,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         cancelPointerGesture()
         guard let index = selectedIndex, state.annotations.indices.contains(index) else { return }
         let before = state; state.annotations.remove(at:index);clearSelection();onCommit?(before,state)
+    }
+    var selectedAnnotation:Annotation? { selectedIndex.flatMap { state.annotations.indices.contains($0) ? state.annotations[$0] : nil } }
+    /// The transient Size step label while it is on screen.
+    var sizeLabelText:String? { sizeToast.isShowing ? sizeToast.text : nil }
+    /// Shows a transient label below the selected mark, or at the canvas centre when nothing is selected.
+    func showSizeLabel(_ text:String) {
+        var center = CGPoint(x:bounds.midX,y:bounds.midY)
+        if let annotation = selectedAnnotation { let rect = viewRect(annotationBounds(annotation));center = CGPoint(x:rect.midX,y:rect.maxY+26) }
+        sizeToast.show(text,center:center)
     }
     func clearSelection() { selectedIndex = nil;onSelection?(nil);setAccessibilityValue("\(state.annotations.count) annotations");needsDisplay = true }
     func changeSelection(color:RGBA? = nil,lineWidth:Double? = nil,fontSize:Double? = nil) {

@@ -8,12 +8,12 @@ final class MarkupStyleTests: XCTestCase {
         // Fill runs along the shaft and through the head.
         for x in [30, 100, 150, 170] { XCTAssertTrue(isFill(pixel(output, x, 60)), "fill at \(x)") }
         // The shaft tapers from a narrow tail to wider near the head; the head is wider still.
-        let tail = fillHeight(output, x: 30), neck = fillHeight(output, x: 145), head = fillHeight(output, x: 156)
+        let tail = fillHeight(output, x: 30), neck = fillHeight(output, x: 125), head = fillHeight(output, x: 140)
         XCTAssertLessThan(tail, neck)
         XCTAssertLessThan(neck, head)
         XCTAssertGreaterThan(head, 18)
         // The head is solid: no background shows between its edges.
-        for y in 52...68 { XCTAssertTrue(isFill(pixel(output, 156, y)), "solid head at \(y)") }
+        for y in 48...72 { XCTAssertTrue(isFill(pixel(output, 140, y)), "solid head at \(y)") }
     }
 
     func testArrowHasWhiteOutlineOnDarkAndLightContent() throws {
@@ -108,18 +108,53 @@ final class MarkupStyleTests: XCTestCase {
     func testArrowProportionsScaleWithWidth() {
         let small = MarkupStyle.arrowPolygon(from: .zero, to: CGPoint(x: 400, y: 0), width: 5)
         let large = MarkupStyle.arrowPolygon(from: .zero, to: CGPoint(x: 400, y: 0), width: 10)
-        XCTAssertEqual(small.map(\.y).max() ?? 0, 10)
-        XCTAssertEqual(large.map(\.y).max() ?? 0, 20)
-        XCTAssertEqual(400 - (small.first { $0.y == 10 }?.x ?? 0), 22.5)
-        XCTAssertEqual(400 - (large.first { $0.y == 20 }?.x ?? 0), 45)
+        XCTAssertEqual(small.map(\.y).max() ?? 0, 7.5)
+        XCTAssertEqual(large.map(\.y).max() ?? 0, 15)
+        XCTAssertEqual(400 - (small.first { $0.y == 7.5 }?.x ?? 0), 20)
+        XCTAssertEqual(400 - (large.first { $0.y == 15 }?.x ?? 0), 40)
+        // Chunky: the head base is three shaft widths and its length well over twice its half base.
+        let neck = large.map(\.y).filter { $0 < 15 }.max() ?? 0
+        XCTAssertEqual(15 / neck, 3)
         XCTAssertTrue(MarkupStyle.arrowPolygon(from: .zero, to: .zero, width: 5).isEmpty)
         XCTAssertGreaterThan(MarkupStyle.textSize("Size", fontSize: 48).width, MarkupStyle.textSize("Size", fontSize: 24).width)
+    }
+
+    func testSizeStepsWrapAndMapToDistinctSizes() {
+        XCTAssertEqual(SizeStep.small.next, .medium)
+        XCTAssertEqual(SizeStep.medium.next, .large)
+        XCTAssertEqual(SizeStep.large.next, .small)
+        XCTAssertEqual(SizeStep.allCases.map(\.title), ["Small", "Medium", "Large"])
+        let widths = SizeStep.allCases.map(MarkupStyle.arrowWidth), fonts = SizeStep.allCases.map(MarkupStyle.textSize)
+        XCTAssertEqual(widths, widths.sorted()); XCTAssertEqual(Set(widths).count, 3)
+        XCTAssertEqual(fonts, fonts.sorted()); XCTAssertEqual(Set(fonts).count, 3)
+        XCTAssertGreaterThan(widths[0], 9, "even Small has a thick shaft")
+        XCTAssertEqual(SizeStep.nearest(6, in: MarkupStyle.arrowWidths), .small)
+        XCTAssertEqual(SizeStep.nearest(19, in: MarkupStyle.arrowWidths), .medium)
+        XCTAssertEqual(SizeStep.nearest(90, in: MarkupStyle.textSizes), .large)
+    }
+
+    func testRenderedSizeStepsGrowArrowAndText() throws {
+        var arrowHeights: [Int] = [], textFill: [Int] = []
+        for step in SizeStep.allCases {
+            let source = makeImage(width: 420, height: 160) { _, _ in (128, 128, 128, 255) }
+            var state = plainState()
+            state.annotations = [Annotation(kind: .arrow, points: [CGPoint(x: 20, y: 80), CGPoint(x: 400, y: 80)], color: RGBA(hex: "FF0000"), lineWidth: MarkupStyle.arrowWidth(step))]
+            arrowHeights.append(fillHeight(try CanvasRenderer.render(source: source, state: state), x: 300))
+            state.annotations = [Annotation(kind: .text, points: [CGPoint(x: 10, y: 10)], text: "Size", fontSize: MarkupStyle.textSize(step))]
+            let sample = try XCTUnwrap(PixelSample(source: try CanvasRenderer.render(source: source, state: state)))
+            var fill = 0
+            for y in 0..<sample.height { for x in 0..<sample.width { let p = sample.pixel(x: x, y: y); if p.0 > 200 && p.1 < 90 && p.2 < 90 { fill += 1 } } }
+            textFill.append(fill)
+        }
+        XCTAssertLessThan(arrowHeights[0], arrowHeights[1]); XCTAssertLessThan(arrowHeights[1], arrowHeights[2])
+        XCTAssertGreaterThan(arrowHeights[0], 9)
+        XCTAssertLessThan(textFill[0], textFill[1]); XCTAssertLessThan(textFill[1], textFill[2])
     }
 
     private func renderArrow(color: RGBA, background: (UInt8, UInt8, UInt8, UInt8)) throws -> CGImage {
         let source = makeImage(width: 200, height: 120) { _, _ in background }
         var state = plainState()
-        state.annotations = [Annotation(kind: .arrow, points: [CGPoint(x: 20, y: 60), CGPoint(x: 180, y: 60)], color: color, lineWidth: 6)]
+        state.annotations = [Annotation(kind: .arrow, points: [CGPoint(x: 20, y: 60), CGPoint(x: 180, y: 60)], color: color, lineWidth: MarkupStyle.arrowWidth(.small))]
         return try CanvasRenderer.render(source: source, state: state)
     }
 

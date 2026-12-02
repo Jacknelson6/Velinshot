@@ -4,12 +4,12 @@
 
 **Blocked by:** 01, 02.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Three Size steps per tool map to fixed widths (arrow) and font sizes (text)
-- [ ] Repeat press advances and wraps
-- [ ] Selected annotation resizes; undo restores it
-- [ ] Unselected press sets the size for the next annotation
-- [ ] Transient size label appears
-- [ ] In-app checks cover repeat press, wrap, selection resize and undo
-- [ ] scripts/check.sh passes
+- [x] Three Size steps per tool map to fixed widths (arrow) and font sizes (text)
+- [x] Repeat press advances and wraps
+- [x] Selected annotation resizes; undo restores it
+- [x] Unselected press sets the size for the next annotation
+- [x] Transient size label appears
+- [x] In-app checks cover repeat press, wrap, selection resize and undo
+- [x] scripts/check.sh passes (fallback-check.sh all, SwiftPM broken locally)

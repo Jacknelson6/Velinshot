@@ -364,15 +364,17 @@ final class ParityTests: XCTestCase {
         // windows/tests/Velinshot.Checks asserts the same numbers for MarkupStyle.ArrowPolygon.
         let points = MarkupStyle.arrowPolygon(from: .zero, to: CGPoint(x: 100, y: 0), width: 10)
         XCTAssertEqual(points.count, 14)
-        let expected = [CGPoint(x: 0, y: 3), CGPoint(x: 55, y: 8), CGPoint(x: 55, y: 20), CGPoint(x: 100, y: 0),
-                        CGPoint(x: 55, y: -20), CGPoint(x: 55, y: -8), CGPoint(x: 0, y: -3)]
+        let expected = [CGPoint(x: 0, y: 2.5), CGPoint(x: 60, y: 5), CGPoint(x: 60, y: 15), CGPoint(x: 100, y: 0),
+                        CGPoint(x: 60, y: -15), CGPoint(x: 60, y: -5), CGPoint(x: 0, y: -2.5)]
         for (index, point) in expected.enumerated() {
             XCTAssertLessThan(abs(points[index].x - point.x) + abs(points[index].y - point.y), 1e-9)
         }
-        XCTAssertLessThan(abs(points[10].x + 3) + abs(points[10].y), 1e-9)
+        XCTAssertLessThan(abs(points[10].x + 2.5) + abs(points[10].y), 1e-9)
         let short = MarkupStyle.arrowPolygon(from: .zero, to: CGPoint(x: 20, y: 0), width: 10)
         XCTAssertLessThan(abs(short[3].x - 20) + abs(short[1].x - 8), 1e-9)
-        XCTAssertEqual(MarkupStyle.arrowOutline(width: 10), 6)
+        XCTAssertEqual(MarkupStyle.arrowOutline(width: 10), 3)
+        XCTAssertEqual(MarkupStyle.arrowWidths, [12, 18, 26])
+        XCTAssertEqual(MarkupStyle.textSizes, [36, 48, 72])
         XCTAssertLessThan(abs(MarkupStyle.textOutline(fontSize: 40) - 3.2), 1e-9)
     }
 

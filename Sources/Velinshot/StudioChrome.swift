@@ -190,3 +190,41 @@ final class GradientSwatch:NSButton {
         NSColor.black.withAlphaComponent(0.10).setStroke();path.lineWidth = 0.7;path.stroke()
     }
 }
+
+/// A small transient label over the canvas, such as "Arrow: Medium". It appears at once and fades
+/// out once after about a second; there is no idle timer while it is hidden.
+final class StudioToast:NSView {
+    private let label = NSTextField(labelWithString:"")
+    private var generation = 0
+    var text:String { label.stringValue }
+    var isShowing:Bool { !isHidden && alphaValue > 0 }
+    override init(frame:NSRect) {
+        super.init(frame:frame)
+        wantsLayer = true;layer?.cornerRadius = 8;layer?.cornerCurve = .continuous
+        label.font = .systemFont(ofSize:13,weight:.semibold);label.textColor = .labelColor;label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false;addSubview(label)
+        NSLayoutConstraint.activate([label.centerXAnchor.constraint(equalTo:centerXAnchor),label.centerYAnchor.constraint(equalTo:centerYAnchor)])
+        setAccessibilityElement(true);setAccessibilityRole(.staticText);isHidden = true
+    }
+    required init?(coder:NSCoder) { fatalError("init(coder:) is unavailable") }
+    override func updateLayer() { layer?.backgroundColor = StudioPalette.surface.withAlphaComponent(0.94).cgColor }
+    override func hitTest(_ point:NSPoint) -> NSView? { nil }
+    /// Shows `text` centred on `center` (clamped inside the superview) and schedules the fade.
+    func show(_ text:String,center:CGPoint) {
+        label.stringValue = text;setAccessibilityLabel(text)
+        let size = CGSize(width:ceil(label.intrinsicContentSize.width)+24,height:28)
+        let bounds = superview?.bounds ?? .zero
+        let x = max(bounds.minX+8,min(bounds.maxX-size.width-8,center.x-size.width/2))
+        let y = max(bounds.minY+8,min(bounds.maxY-size.height-8,center.y-size.height/2))
+        frame = CGRect(origin:CGPoint(x:x,y:y),size:size);needsDisplay = true
+        generation += 1;let ticket = generation
+        isHidden = false;alphaValue = 1
+        NSAccessibility.post(element:self,notification:.announcementRequested,userInfo:[.announcement:text,.priority:NSAccessibilityPriorityLevel.medium.rawValue])
+        DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self] in
+            guard let self,self.generation == ticket else { return }
+            NSAnimationContext.runAnimationGroup({ context in context.duration = 0.25;self.animator().alphaValue = 0 }) {
+                if self.generation == ticket { self.isHidden = true }
+            }
+        }
+    }
+}

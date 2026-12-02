@@ -351,16 +351,18 @@ internal static class Checks
     {
         var points = MarkupStyle.ArrowPolygon(new Point(0, 0), new Point(100, 0), 10);
         Assert.Equal(14, points.Count, "polygon point count");
-        var expected = new[] { new Point(0, 3), new Point(55, 8), new Point(55, 20), new Point(100, 0), new Point(55, -20), new Point(55, -8), new Point(0, -3) };
+        var expected = new[] { new Point(0, 2.5), new Point(60, 5), new Point(60, 15), new Point(100, 0), new Point(60, -15), new Point(60, -5), new Point(0, -2.5) };
         for (var i = 0; i < expected.Length; i++)
         {
             Assert.Near(expected[i].X, points[i].X, 1e-9, $"point {i} x");
             Assert.Near(expected[i].Y, points[i].Y, 1e-9, $"point {i} y");
         }
-        Assert.Near(-3, points[10].X, 1e-9, "tail cap reaches behind the start");
+        Assert.Near(-2.5, points[10].X, 1e-9, "tail cap reaches behind the start");
         var shortArrow = MarkupStyle.ArrowPolygon(new Point(0, 0), new Point(20, 0), 10);
         Assert.Near(8, shortArrow[1].X, 1e-9, "short arrows shrink the head");
-        Assert.Near(6, MarkupStyle.ArrowOutline(10), 1e-9, "arrow outline");
+        Assert.Near(3, MarkupStyle.ArrowOutline(10), 1e-9, "arrow outline");
+        Assert.True(MarkupStyle.ArrowWidths.SequenceEqual(new double[] { 12, 18, 26 }), "arrow Size step widths");
+        Assert.True(MarkupStyle.TextSizes.SequenceEqual(new double[] { 36, 48, 72 }), "text Size step font sizes");
         Assert.Near(3.2, MarkupStyle.TextOutline(40), 1e-9, "text outline");
         Assert.Equal(0, MarkupStyle.ArrowPolygon(new Point(5, 5), new Point(5, 5), 10).Count, "zero-length arrow");
     }

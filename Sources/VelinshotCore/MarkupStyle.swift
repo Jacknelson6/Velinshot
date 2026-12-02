@@ -12,7 +12,7 @@ public enum MarkupStyle {
     public static let shadowAlpha = 0.4
 
     /// Visible white outline thickness around an arrow of this width.
-    public static func arrowOutline(width: Double) -> Double { max(2, width * 0.6) }
+    public static func arrowOutline(width: Double) -> Double { max(2, width * 0.3) }
     /// Visible white outline thickness around text of this size.
     public static func textOutline(fontSize: Double) -> Double { max(1.5, fontSize * 0.08) }
     /// Drop shadow measured from an arrow width; text uses a sixth of its font size.
@@ -20,6 +20,18 @@ public enum MarkupStyle {
         (max(1, extent * 0.35), max(2, extent * 1.2))
     }
     public static func textShadowExtent(fontSize: Double) -> Double { fontSize / 6 }
+
+    /// Arrow widths for the Small, Medium and Large Size steps. The width is the
+    /// shaft at its widest, just behind the head.
+    public static let arrowWidths: [Double] = [12, 18, 26]
+    /// Text font sizes for the Small, Medium and Large Size steps.
+    public static let textSizes: [Double] = [36, 48, 72]
+    public static func arrowWidth(_ step: SizeStep) -> Double { arrowWidths[step.rawValue] }
+    public static func textSize(_ step: SizeStep) -> Double { textSizes[step.rawValue] }
+
+    /// Head length and half base, and the tail half width, as multiples of the arrow width.
+    /// The head base is three shaft widths; the shaft tapers to half its width at the tail.
+    static let headLength = 4.0, headHalfWidth = 1.5, tailHalfWidth = 0.25
 
     /// One closed polygon: a rounded tail, a shaft widening towards the head and
     /// a solid triangular head ending at `to`. Short arrows shrink the head so it
@@ -30,8 +42,8 @@ public enum MarkupStyle {
         let length = (dx * dx + dy * dy).squareRoot()
         guard length >= 0.5 else { return [] }
         let ux = dx / length, uy = dy / length, nx = -uy, ny = ux
-        let k = min(1, length * 0.6 / (w * 4.5))
-        let head = w * 4.5 * k, headHalf = w * 2 * k, neckHalf = w * 0.8 * k, tailHalf = min(w * 0.3, neckHalf)
+        let k = min(1, length * 0.6 / (w * headLength))
+        let head = w * headLength * k, headHalf = w * headHalfWidth * k, neckHalf = w * 0.5 * k, tailHalf = min(w * tailHalfWidth, neckHalf)
         let bx = Double(to.x) - ux * head, by = Double(to.y) - uy * head
         let fx = Double(from.x), fy = Double(from.y)
         func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
@@ -71,5 +83,18 @@ public enum MarkupStyle {
             return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed), nil, nil, nil))
         }.max() ?? 0
         return CGSize(width: ceil(width), height: lineHeight(font) * CGFloat(lines.count))
+    }
+}
+
+/// One of three sizes an arrow or text can take, stepped by pressing the tool's key again.
+public enum SizeStep: Int, CaseIterable, Equatable, Sendable {
+    case small, medium, large
+    public var title: String { ["Small", "Medium", "Large"][rawValue] }
+    /// Small, Medium, Large, then back to Small.
+    public var next: SizeStep { SizeStep(rawValue: (rawValue + 1) % SizeStep.allCases.count) ?? .small }
+    /// The step whose size in `sizes` is nearest to `value`, so a custom size steps sensibly.
+    public static func nearest(_ value: Double, in sizes: [Double]) -> SizeStep {
+        let index = sizes.indices.min { abs(sizes[$0] - value) < abs(sizes[$1] - value) } ?? 1
+        return SizeStep(rawValue: index) ?? .medium
     }
 }

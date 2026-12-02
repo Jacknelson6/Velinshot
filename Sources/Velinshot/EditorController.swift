@@ -51,6 +51,12 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     private weak var resetCropButton:NSButton?
     private var annotationWidth:NSSegmentedControl?
     private var annotationFont:NSPopUpButton?
+    private static let strokeWidths = [3.0,6,12],fontSizes = [24.0,36,48,72,96]
+    /// The current Size step per tool; pressing the active tool's key again advances it.
+    private var sizeSteps:[EditorTool:SizeStep] = [.arrow:.medium,.text:.medium]
+    /// Stroke width for tools other than the arrow, whose width follows its Size step.
+    private var strokeWidth = 6.0
+    private var markupKind:AnnotationKind?
     private weak var markupSection:NSView?
     private var undoButton:NSButton?
     private var redoButton:NSButton?
@@ -126,8 +132,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
             guard let annotation else { return }
             self.annotationColorWell.color = annotation.color.nsColor
             self.canvas.annotationColor = annotation.color;self.canvas.lineWidth = annotation.lineWidth;self.canvas.fontSize = annotation.fontSize
-            self.annotationWidth?.selectedSegment = [3.0,6,12].firstIndex(of:annotation.lineWidth) ?? -1
-            self.annotationFont?.selectItem(at:[24.0,36,48,72,96].firstIndex(of:annotation.fontSize) ?? 1)
+            self.syncMarkupSize()
         }
         loadBackground()
         loadPresets()
@@ -412,7 +417,9 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
     }
     func setTool(_ tool:EditorTool) {
         canvas.finishText();canvas.finishPointerGesture();canvas.tool = tool
-        updateInspectorContext(nil)
+        if tool == .arrow { canvas.lineWidth = MarkupStyle.arrowWidth(sizeStep(for:.arrow)) } else if tool != .select { canvas.lineWidth = strokeWidth }
+        if tool == .text { canvas.fontSize = MarkupStyle.textSize(sizeStep(for:.text)) }
+        updateInspectorContext(nil);syncMarkupSize()
         if let scroll = inspectorScroll { scroll.contentView.scroll(to:.zero);scroll.reflectScrolledClipView(scroll.contentView) }
         for (kind,button) in toolButtons {
             button.state = kind == tool ? .on : .off
@@ -429,6 +436,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         let index = inspectorTabs?.selectedSegment ?? 0
         for (pageIndex,page) in inspectorPages.enumerated() { page.isHidden = active || pageIndex != index }
         let kind = annotation?.kind ?? canvas.tool.annotationKind
+        markupKind = kind
         markupDescription.stringValue = kind?.rawValue.capitalized ?? canvas.tool.rawValue.capitalized
         let blur = kind == .blur
         annotationColorRow?.isHidden = blur
@@ -436,7 +444,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         markupGuidance.stringValue = annotation == nil ? "Drag over the image to blur an area." : "Adjust strength below, or move and resize the selected area."
         annotationFont?.isHidden = kind != .text && kind != .number
         annotationWidth?.isHidden = kind == .text || kind == .number || kind == .redact
-        let widthLabels = blur ? ["Soft","Medium","Strong"] : ["Thin","Medium","Bold"]
+        let widthLabels = blur ? ["Soft","Medium","Strong"] : kind == .arrow ? SizeStep.allCases.map(\.title) : ["Thin","Medium","Bold"]
         for segmentIndex in widthLabels.indices { annotationWidth?.setLabel(widthLabels[segmentIndex],forSegment:segmentIndex) }
         annotationWidth?.setAccessibilityLabel(blur ? "Blur strength" : "Annotation stroke width")
     }
@@ -521,8 +529,38 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         change{$0.style.insetColor = RGBA(sender.color);$0.style.autoInsetColor = false}
     }
     @objc private func annotationColorChanged(_ sender:NSColorWell) { canvas.annotationColor = RGBA(sender.color);canvas.changeSelection(color:canvas.annotationColor) }
-    @objc private func widthChanged(_ sender:NSSegmentedControl) { canvas.lineWidth = [3.0,6,12][sender.selectedSegment];canvas.changeSelection(lineWidth:canvas.lineWidth) }
-    @objc private func fontChanged(_ sender:NSPopUpButton) { canvas.fontSize = [24.0,36,48,72,96][sender.indexOfSelectedItem];canvas.changeSelection(fontSize:canvas.fontSize) }
+    @objc private func widthChanged(_ sender:NSSegmentedControl) {
+        guard let step = SizeStep(rawValue:sender.selectedSegment) else { return }
+        if markupKind == .arrow { sizeSteps[.arrow] = step;canvas.lineWidth = MarkupStyle.arrowWidth(step) }
+        else { strokeWidth = Self.strokeWidths[step.rawValue];canvas.lineWidth = strokeWidth }
+        canvas.changeSelection(lineWidth:canvas.lineWidth)
+    }
+    @objc private func fontChanged(_ sender:NSPopUpButton) {
+        canvas.fontSize = Self.fontSizes[sender.indexOfSelectedItem]
+        if markupKind == .text,MarkupStyle.textSizes.contains(canvas.fontSize) { sizeSteps[.text] = SizeStep.nearest(canvas.fontSize,in:MarkupStyle.textSizes) }
+        canvas.changeSelection(fontSize:canvas.fontSize)
+    }
+    func sizeStep(for tool:EditorTool) -> SizeStep { sizeSteps[tool] ?? .medium }
+    private func syncMarkupSize() {
+        annotationWidth?.selectedSegment = (markupKind == .arrow ? MarkupStyle.arrowWidths : Self.strokeWidths).firstIndex(of:canvas.lineWidth) ?? -1
+        annotationFont?.selectItem(at:Self.fontSizes.firstIndex(of:canvas.fontSize) ?? 1)
+    }
+    /// Pressing the arrow or text key again steps its Size step: Small, Medium, Large, then Small.
+    /// A selected mark of that kind resizes through the undoable edit; otherwise the next mark uses the step.
+    private func stepSize(_ tool:EditorTool) -> Bool {
+        guard let kind = tool.annotationKind,kind == .arrow || kind == .text else { return false }
+        let selected = canvas.selectedAnnotation.flatMap { $0.kind == kind ? $0 : nil }
+        guard canvas.tool == tool || selected != nil else { return false }
+        let sizes = kind == .arrow ? MarkupStyle.arrowWidths : MarkupStyle.textSizes
+        let current = selected.map { SizeStep.nearest(kind == .arrow ? $0.lineWidth : $0.fontSize,in:sizes) } ?? sizeStep(for:tool)
+        let step = current.next,size = sizes[step.rawValue]
+        sizeSteps[tool] = step
+        if kind == .arrow { canvas.lineWidth = size } else { canvas.fontSize = size }
+        if selected != nil { if kind == .arrow { canvas.changeSelection(lineWidth:size) } else { canvas.changeSelection(fontSize:size) } }
+        syncMarkupSize()
+        canvas.showSizeLabel("\(kind.rawValue.capitalized): \(step.title)")
+        return true
+    }
     @objc private func watermarkPositionChanged(_ sender:NSPopUpButton) { change{$0.style.watermarkPosition = WatermarkPosition.allCases[sender.indexOfSelectedItem]} }
     @objc private func watermarkColorChanged(_ sender:NSColorWell) { change{$0.style.watermarkColor = RGBA(sender.color)} }
     func controlTextDidChange(_ notification:Notification) {
@@ -862,7 +900,9 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         switch map.action(for:key) {
         case .copy?:copyImage();return true
         case .save?:saveImage();return true
-        case let action?:guard let tool = EditorTool(rawValue:action.rawValue) else { return false };setTool(tool);return true
+        case let action?:
+            guard let tool = EditorTool(rawValue:action.rawValue) else { return false }
+            if !stepSize(tool) { setTool(tool) };return true
         case nil:return false
         }
     }
