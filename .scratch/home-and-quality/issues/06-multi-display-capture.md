@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] Capture plan computes integer destination rects from one rounding of the union
-- [ ] Composition uses high interpolation; single-display path unchanged
-- [ ] Core capture geometry tests cover mixed scales, adjacent parts share an edge, no gaps or overlaps
-- [ ] scripts/check.sh passes
-- [ ] Manual check on a real two-monitor setup noted as pending in the PR
+- [x] Capture plan computes integer destination rects from one rounding of the union
+- [x] Composition uses high interpolation; single-display path unchanged
+- [x] Core capture geometry tests cover mixed scales, adjacent parts share an edge, no gaps or overlaps
+- [x] scripts/check.sh passes (fallback-check.sh all, SwiftPM broken locally)
+- [ ] Manual check on a real two-monitor setup noted as pending in the PR (pending: needs a physical Retina plus non-Retina pair)

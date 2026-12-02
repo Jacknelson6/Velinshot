@@ -47,6 +47,59 @@ final class CaptureGeometryTests: XCTestCase {
         XCTAssertEqual(plan.parts[0].destinationRect.maxX, plan.parts[1].destinationRect.minX)
         XCTAssertEqual(plan.parts[1].destinationRect.maxX, CGFloat(plan.width))
     }
+    func testMixedScaleSideBySideWithFractionalOriginTilesCanvasExactly() throws {
+        let plan = try CaptureGeometry.plan(rect: CGRect(x: -333.3, y: 120.7, width: 701.45, height: 260.35), displays: [primary, left])
+        XCTAssertEqual(plan.scale, 2)
+        let parts = plan.parts.sorted { $0.destinationRect.minX < $1.destinationRect.minX }
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertEqual(parts[0].destinationRect.minX, 0)
+        XCTAssertEqual(parts[0].destinationRect.maxX, parts[1].destinationRect.minX)
+        XCTAssertEqual(parts[1].destinationRect.maxX, CGFloat(plan.width))
+        for part in parts {
+            XCTAssertEqual(part.destinationRect.minY, 0)
+            XCTAssertEqual(part.destinationRect.maxY, CGFloat(plan.height))
+            XCTAssertEqual(part.destinationRect, part.destinationRect.integral)
+        }
+        XCTAssertEqual(parts.map { Int($0.destinationRect.width * $0.destinationRect.height) }.reduce(0, +), plan.width * plan.height)
+    }
+    func testMixedScaleStackedWithFractionalOriginTilesCanvasExactly() throws {
+        let above = CaptureGeometry.Display(id: 3, frame: CGRect(x: 0, y: 900, width: 1920, height: 1080), scale: 1)
+        let plan = try CaptureGeometry.plan(rect: CGRect(x: 10.4, y: 811.6, width: 300.3, height: 177.7), displays: [primary, above])
+        let parts = plan.parts.sorted { $0.destinationRect.minY < $1.destinationRect.minY }
+        XCTAssertEqual(parts.map(\.displayID), [1, 3])
+        XCTAssertEqual(parts[0].destinationRect.minY, 0)
+        XCTAssertEqual(parts[0].destinationRect.maxY, parts[1].destinationRect.minY)
+        XCTAssertEqual(parts[1].destinationRect.maxY, CGFloat(plan.height))
+        for part in parts {
+            XCTAssertEqual(part.destinationRect.minX, 0)
+            XCTAssertEqual(part.destinationRect.maxX, CGFloat(plan.width))
+            XCTAssertEqual(part.destinationRect, part.destinationRect.integral)
+        }
+        XCTAssertEqual(parts.map { Int($0.destinationRect.width * $0.destinationRect.height) }.reduce(0, +), plan.width * plan.height)
+    }
+    func testLowerScalePartIsCapturedAtItsOwnNativePixelSize() throws {
+        let plan = try CaptureGeometry.plan(rect: CGRect(x: -120, y: 100, width: 360, height: 400), displays: [primary, left])
+        let lowRes = try XCTUnwrap(plan.parts.first { $0.displayID == 2 })
+        let retina = try XCTUnwrap(plan.parts.first { $0.displayID == 1 })
+        XCTAssertEqual(lowRes.width, 120)
+        XCTAssertEqual(lowRes.height, 400)
+        XCTAssertEqual(lowRes.destinationRect.size, CGSize(width: 240, height: 800))
+        XCTAssertEqual(retina.width, 480)
+        XCTAssertEqual(retina.height, 800)
+    }
+    func testSingleDisplayFractionalSelectionIsExactNativeCopy() throws {
+        let plan = try CaptureGeometry.plan(rect: CGRect(x: 100.3, y: 50.7, width: 200.45, height: 99.9), displays: [primary, left])
+        XCTAssertEqual(plan.parts.count, 1)
+        let part = try XCTUnwrap(plan.parts.first)
+        XCTAssertEqual(part.destinationRect, CGRect(x: 0, y: 0, width: plan.width, height: plan.height))
+        XCTAssertEqual(part.width, plan.width)
+        XCTAssertEqual(part.height, plan.height)
+    }
+    func testMixedScaleSizeCapUsesTheHighestSelectedScale() {
+        let wide = CaptureGeometry.Display(id: 4, frame: CGRect(x: 1440, y: 0, width: 9000, height: 900), scale: 1)
+        XCTAssertThrowsError(try CaptureGeometry.plan(rect: CGRect(x: 1000, y: 0, width: 8500, height: 100), displays: [primary, wide]))
+        XCTAssertNoThrow(try CaptureGeometry.plan(rect: CGRect(x: 1000, y: 0, width: 8000, height: 100), displays: [primary, wide]))
+    }
     func testWindowCoordinateTransformUsesPrimaryAnchorForNegativeAndAboveDisplays() {
         let quartz = CGRect(x: -500, y: -300, width: 350, height: 250)
         XCTAssertEqual(CaptureGeometry.cocoaRect(quartz, primaryMaxY: 900), CGRect(x: -500, y: 950, width: 350, height: 250))

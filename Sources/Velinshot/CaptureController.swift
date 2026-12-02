@@ -243,11 +243,17 @@ final class CaptureController {
             config.captureResolution = .best
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
             guard session.id == token, !Task.isCancelled else { throw CaptureFailure.cancelled }
-            bitmap.draw(image, in: part.destinationRect)
+            CaptureController.composite(image, into: bitmap, in: part.destinationRect)
         }
         guard let image = bitmap.makeImage() else { throw CaptureFailure.noDisplay }
         scale = plan.scale
         return image
+    }
+    /// Same-size parts are copied pixel for pixel; a lower-scale display's part is enlarged with high interpolation.
+    static func composite(_ image: CGImage, into bitmap: CGContext, in rect: CGRect) {
+        let exact = CGFloat(image.width) == rect.width && CGFloat(image.height) == rect.height
+        bitmap.interpolationQuality = exact ? .none : .high
+        bitmap.draw(image, in: rect)
     }
     private func validate(width: Int, height: Int) throws {
         guard width <= 16384, height <= 16384, width * height <= 40_000_000 else { throw CaptureFailure.tooLarge }
