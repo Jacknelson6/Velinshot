@@ -63,6 +63,7 @@ enum StudioSnapshots {
             }
         }
         records += try renderHome(source:source,finished:final,preferences:preferences,directory:directory)
+        records += try renderSettings(preferences:preferences,directory:directory)
         let provenance:[String:Any] = ["description":"Native UI rendered from the real app with a synthetic fixture. These are view exports, not live screen recordings.","drawingSymbolPoints":StudioMetrics.toolSymbol,"toolbarSymbolPoints":StudioMetrics.toolbarSymbol,"drawingTargetPoints":[StudioMetrics.toolTarget,StudioMetrics.toolTarget],"footerActionHeightPoints":StudioMetrics.controlHeight,"visibleToolEntries":8,"headerActionEntries":4,"advancedFrameInitiallyExpanded":false,"panelBorders":false,"layouts":records]
         try JSONSerialization.data(withJSONObject:provenance,options:[.prettyPrinted,.sortedKeys]).write(to:directory.appendingPathComponent("provenance.json"),options:.atomic)
         print("Native studio views exported to \(directory.path)")
@@ -93,6 +94,16 @@ enum StudioSnapshots {
         }
         preferences.historyEnabled = false
         return records
+    }
+    /// Settings at its default size, exported as the whole scrolling page.
+    private static func renderSettings(preferences:AppSettings,directory:URL) throws -> [[String:Any]] {
+        let settings = SettingsController(shortcuts:GlobalShortcuts(preferences:preferences),preferences:preferences)
+        defer { settings.close() }
+        guard let window = settings.window,let root = window.contentView else { throw VelinshotError.renderingFailed }
+        window.appearance = NSAppearance(named:.aqua);root.layoutSubtreeIfNeeded()
+        guard let document = (root.subviews.first as? NSScrollView)?.documentView else { throw VelinshotError.renderingFailed }
+        try write(view:document,to:directory.appendingPathComponent("settings-light.png"))
+        return [["file":"settings-light.png","appearance":"light","windowWidth":root.bounds.width,"windowHeight":root.bounds.height,"documentHeight":document.bounds.height,"source":"native AppKit view hierarchy with isolated preferences, whole scrolling page"]]
     }
     private static func findView(in view:NSView,identifier:String) -> NSView? {
         if view.identifier?.rawValue == identifier { return view }

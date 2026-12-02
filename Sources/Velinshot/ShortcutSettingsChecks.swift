@@ -45,6 +45,24 @@ enum ShortcutSettingsChecks {
               let restore = identified("shortcut.restore-defaults") as? NSButton else { throw VelinshotError.invalidImage("Shortcuts section is missing a Global row or Restore defaults") }
         let rows = try EditorAction.allCases.map(recorder)
         try check(rows.count == 14,"every remappable Editor action has a recorder row")
+        func shown(_ view:NSView) -> Bool { var node:NSView? = view;while let current = node,current !== root { if current.isHidden { return false };node = current.superview };return true }
+        func titleWidth(_ button:NSButton) -> CGFloat { button.attributedTitle.size().width }
+        let width = root.bounds.width
+        let overflow = all(root).filter { shown($0) && $0.frame.width > 0 && $0.convert($0.bounds,to:root).maxX > width+0.5 }
+        try check(width == 520 && overflow.isEmpty,"every Settings view fits the default content width (\(width), overflow: \(overflow.map{"\(type(of:$0)) \($0.identifier?.rawValue ?? "")"}.prefix(4)))")
+        func whole(_ recorder:KeyRecorder) -> Bool { !recorder.title.isEmpty && titleWidth(recorder)+16 <= recorder.bounds.width }
+        let globals:[ShortcutRecorder] = [capture,quickCopy],every:[KeyRecorder] = rows+globals
+        try check(globals.allSatisfy { whole($0) && $0.title == $0.shortcut.display },"Global recorders show their whole shortcut")
+        try check(rows.allSatisfy(whole),"Editor recorders show their whole key")
+        let widths:[CGFloat] = every.map{$0.bounds.width},edges:[CGFloat] = every.map{$0.convert($0.bounds,to:root).maxX}
+        try check(Set(widths).count == 1 && Set(edges).count == 1,"every recorder shares one right-aligned column")
+        guard let editorNote = identified("shortcut.editor-note") as? NSTextField,let actions = identified("shortcut.global-actions") else { throw VelinshotError.invalidImage("Shortcuts section is missing the Editor note or Global actions") }
+        try check(editorNote.bounds.height >= editorNote.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:editorNote.bounds.width,height:1000)).height-0.5,"the Editor note wraps instead of being cut")
+        let alsoLabels = all(root).compactMap{$0 as? NSTextField}.filter{$0.stringValue.hasPrefix("also ") && shown($0)}
+        try check(alsoLabels.count >= 2 && alsoLabels.allSatisfy { $0.bounds.width+0.5 >= $0.intrinsicContentSize.width },"secondary keys show in full")
+        let cardBottom = quickCopy.convert(quickCopy.bounds,to:root).minY,actionsTop = actions.convert(actions.bounds,to:root).maxY
+        try check(cardBottom-actionsTop < 28,"the Global actions follow the Global card without a gap (\(cardBottom-actionsTop))")
+        try check(titleWidth(restore)+40 >= restore.bounds.width,"Restore defaults is a normal-width button")
         let top = { (view:NSView) in view.convert(view.bounds,to:nil).maxY }
         try check(top(capture) > top(quickCopy) && rows.allSatisfy { top(quickCopy) > top($0) },"Global shortcuts sit above the Editor shortcuts")
         try check(rows.allSatisfy { top(restore) < top($0) },"Restore defaults follows the shortcut rows")
