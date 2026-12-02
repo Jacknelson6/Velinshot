@@ -28,6 +28,20 @@ if [ -f Resources/AppIcon.png ]; then
   iconutil -c icns "$iconset_dir" --output "$bundle_path/Contents/Resources/AppIcon.icns"
 fi
 cp Resources/Info.plist "$bundle_path/Contents/Info.plist"
+# macOS 26 draws Resources/AppIcon.icon light, dark, tinted or clear from Assets.car (CFBundleIconName);
+# older macOS keeps AppIcon.icns (CFBundleIconFile). Compiling the .icon needs Xcode's actool.
+rm -f "$bundle_path/Contents/Resources/Assets.car"
+if [ -d Resources/AppIcon.icon ] && xcrun --find actool >/dev/null 2>&1; then
+  actool_dir="$PWD/build/actool"; rm -rf "$actool_dir"; mkdir -p "$actool_dir"
+  minimum_macos="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)"
+  xcrun actool "$PWD/Resources/AppIcon.icon" --compile "$actool_dir" --app-icon AppIcon --platform macosx \
+    --target-device mac --minimum-deployment-target "$minimum_macos" --output-partial-info-plist "$actool_dir/partial.plist" \
+    --errors --warnings >"$PWD/build/actool.log"
+  cp "$actool_dir/Assets.car" "$bundle_path/Contents/Resources/Assets.car"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$bundle_path/Contents/Info.plist"
+else
+  printf 'Icon appearance variants skipped: Xcode actool is not available, bundling AppIcon.icns only.\n'
+fi
 python3 scripts/sparkle_support.py embed "$bundle_path" --identity "$signing_identity"
 python3 - "$bundle_path/Contents/Resources/BuildInfo.json" <<'PY'
 import json, plistlib, subprocess, sys
