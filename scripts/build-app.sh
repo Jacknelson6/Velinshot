@@ -28,6 +28,14 @@ if [ -f Resources/AppIcon.png ]; then
   iconutil -c icns "$iconset_dir" --output "$bundle_path/Contents/Resources/AppIcon.icns"
 fi
 cp Resources/Info.plist "$bundle_path/Contents/Info.plist"
+# App icon presets for Settings, the running Dock icon and the Dock tile plug-in.
+cp Resources/Icons/AppIcon-*.png "$bundle_path/Contents/Resources/"
+# The Dock tile plug-in draws the chosen App icon on a pinned Dock icon while Velinshot is closed.
+dock_plugin="$bundle_path/Contents/PlugIns/VelinshotDock.docktileplugin"
+rm -rf "$dock_plugin"; mkdir -p "$dock_plugin/Contents/MacOS"
+cp DockTile/Info.plist "$dock_plugin/Contents/Info.plist"
+swiftc -O -parse-as-library -module-name VelinshotDock -Xlinker -bundle -target "$(uname -m)-apple-macos14.0" \
+  DockTile/VelinshotDockTilePlugIn.swift -o "$dock_plugin/Contents/MacOS/VelinshotDock"
 # macOS 26 draws Resources/AppIcon.icon light, dark, tinted or clear from Assets.car (CFBundleIconName);
 # older macOS keeps AppIcon.icns (CFBundleIconFile). Compiling the .icon needs Xcode's actool.
 rm -f "$bundle_path/Contents/Resources/Assets.car"
@@ -64,8 +72,10 @@ metadata = {'sourceRevision': revision, 'sourceDirty': None if status is None el
 Path(sys.argv[1]).write_text(json.dumps(metadata, indent=2, sort_keys=True) + '\n')
 PY
 if [ "${VELINSHOT_SIGNING_IDENTITY+x}" = x ]; then
+  codesign --force --sign "$signing_identity" --options runtime --timestamp "$dock_plugin"
   codesign --force --sign "$signing_identity" --options runtime --timestamp "$bundle_path"
 else
+  codesign --force --sign - "$dock_plugin"
   codesign --force --sign - "$bundle_path"
 fi
 codesign --verify --deep --strict "$bundle_path"

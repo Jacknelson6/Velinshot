@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     static func showsHomeAtLaunch(preferences:AppSettings,demo:Bool,openingFiles:Bool) -> Bool { !demo && !openingFiles && preferences.showHomeAtLaunch }
     func applicationDidFinishLaunching(_ notification:Notification) {
         NSApp.appearance = nil
+        lastAppIcon = AppSettings.shared.appIcon;lastAppIcon.apply()
         closedQueue.async { [closedStore] in closedStore.clear() }
         buildMenus()
         updater.start()
@@ -194,12 +195,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard editors.isEmpty,!importer.isBusy,!NSApp.windows.contains(where:{$0.isVisible}) else { return }
         malloc_zone_pressure_relief(nil,0)
     }
+    private var lastAppIcon = AppIconChoice.default
     private func settingsDidChange() {
         let directory = AppSettings.shared.historyDirectory
         if directory != lastHistoryDirectory {
             editors.forEach{$0.historyEntry = nil}
             lastHistoryDirectory = directory
         }
+        let icon = AppSettings.shared.appIcon
+        if icon != lastAppIcon { lastAppIcon = icon;icon.apply() }
         shortcuts.refresh();settings.refresh();home?.refreshShortcut()
     }
     static func backgroundImage(for id:String?) -> CGImage? {

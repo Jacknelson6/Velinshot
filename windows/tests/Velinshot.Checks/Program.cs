@@ -175,8 +175,49 @@ internal static class Checks
         yield return ("history: limits evict the oldest entries", HistoryLimits);
         yield return ("presets: validate names and round trip", Presets);
         yield return ("ocr: Windows OCR reads synthetic text", Ocr);
+        yield return ("app icon: Dark by default, stored choices round trip", AppIconChoices);
+        yield return ("app icon: Dark, Light and Tinted presets ship with their own plates", AppIconPresets);
         yield return ("demo: full composition renders and saves", DemoRender);
         yield return ("bench: preview render timings", Bench);
+    }
+
+    private static void AppIconChoices()
+    {
+        Assert.Equal(AppIconChoice.Dark, AppIcons.Default, "default App icon");
+        Assert.Equal(AppIconChoice.Dark, AppIcons.Parse(null), "missing choice");
+        Assert.Equal(AppIconChoice.Dark, AppIcons.Parse("sparkly"), "unknown choice");
+        Assert.Equal(AppIconChoice.Tinted, AppIcons.Parse("Tinted"), "stored choices ignore case");
+        Assert.True(AppIcons.Store(AppIconChoice.Dark) is null, "the default stores nothing");
+        foreach (var choice in Enum.GetValues<AppIconChoice>())
+            Assert.Equal(choice, AppIcons.Parse(AppIcons.Store(choice)), $"{choice} round trip");
+        // The Mac app stores the same raw values in its preferences.
+        Assert.Equal("light", AppIcons.Store(AppIconChoice.Light), "Light raw value");
+        Assert.Equal("AppIcon-Tinted.png", AppIconChoice.Tinted.ResourceName(), "Tinted resource");
+    }
+
+    private static void AppIconPresets()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "Resources", "Icons"))) root = root.Parent;
+        Assert.True(root is not null, "Resources/Icons is in the repository");
+        var plates = new List<Color>();
+        foreach (var choice in Enum.GetValues<AppIconChoice>())
+        {
+            var path = Path.Combine(root!.FullName, "Resources", "Icons", choice.ResourceName());
+            var frame = BitmapDecoder.Create(new Uri(path), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+            Assert.True(frame.PixelWidth == 1024 && frame.PixelHeight == 1024, $"{choice} is 1024 px square");
+            var pixels = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+            var pixel = new byte[4];
+            pixels.CopyPixels(new Int32Rect(1024 * 20 / 100, 1024 * 80 / 100, 1, 1), pixel, 4, 0);
+            plates.Add(Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]));
+            var corner = new byte[4];
+            pixels.CopyPixels(new Int32Rect(4, 4, 1, 1), corner, 4, 0);
+            Assert.True(corner[3] == 0, $"{choice} keeps transparent corners outside the plate");
+        }
+        static double Light(Color c) => (c.R + c.G + c.B) / 765.0;
+        Assert.True(Light(plates[0]) < 0.2 && plates[0].B > plates[0].G, "Dark has the dark violet plate");
+        Assert.True(Light(plates[1]) > 0.9, "Light has the light plate");
+        Assert.True(Light(plates[2]) < 0.3 && Math.Abs(plates[2].R - plates[2].B) < 8, "Tinted has a neutral graphite plate");
     }
 
     private static void LayoutPadding()

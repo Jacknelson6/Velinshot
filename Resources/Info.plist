@@ -21,6 +21,7 @@
   <key>SUVerifyUpdateBeforeExtraction</key><true/>
   <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>NSDockTilePlugIn</key><string>VelinshotDock.docktileplugin</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>

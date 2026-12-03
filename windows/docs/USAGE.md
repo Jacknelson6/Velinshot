@@ -60,6 +60,10 @@ Double-click the empty background in Select to copy and close.
 
 If a global shortcut is taken by another app, Settings shows the error: use **Retry shortcuts**, record another combination, or use Ctrl+Shift+2. Shortcuts need Ctrl, Alt or Win (Print Screen and function keys may be used alone; Windows 11 may reserve Print Screen for Snipping Tool).
 
+## App icon
+
+Choose **Dark**, **Light** or **Tinted** under **Settings → App icon**. Dark is the default. The choice shows at once on Velinshot's windows, the taskbar and the notification area. The Start menu and desktop shortcuts keep the Dark icon built into Velinshot.exe.
+
 ## Local files and limits
 
 Settings live in `%APPDATA%\Velinshot\settings.json`; presets in `presets.json` and imported background images in `Backgrounds` beside it. History is off by default. When enabled, it keeps at most **50 entries or 250 MB** in `%APPDATA%\Velinshot\History`, or a dedicated `Velinshot History` folder at a location you choose. The most recently closed screenshot stays in memory until replaced or the app quits. Drag and Share write temporary PNGs to `%TEMP%\Velinshot`, removed after a day.

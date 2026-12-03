@@ -45,7 +45,7 @@
   </Target>
   <ItemGroup>
     <!-- The app icon is shared with the macOS app at the repository root. -->
-    <Resource Include="..\..\..\Resources\AppIcon.png" Link="Resources\AppIcon.png" />
+    <Resource Include="..\..\..\Resources\Icons\AppIcon-*.png" Link="Resources\%(Filename)%(Extension)" />
     <Resource Include="..\..\Resources\Velinshot.ico" Link="Resources\Velinshot.ico" />
   </ItemGroup>
 </Project>

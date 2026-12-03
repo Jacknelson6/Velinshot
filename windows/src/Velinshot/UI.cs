@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Velinshot.Core;
 
 namespace Velinshot;
 
@@ -98,11 +99,14 @@ internal static class UI
         return border;
     }
 
-    public static BitmapImage AppIcon(int decodeWidth = 64)
+    /// <summary>The chosen App icon preset (Dark unless Settings says otherwise).</summary>
+    public static BitmapImage AppIcon(int decodeWidth = 64) => AppIcon(AppSettings.Shared.AppIcon, decodeWidth);
+
+    public static BitmapImage AppIcon(AppIconChoice choice, int decodeWidth = 64)
     {
         var image = new BitmapImage();
         image.BeginInit();
-        image.UriSource = new Uri("pack://application:,,,/Resources/AppIcon.png");
+        image.UriSource = new Uri($"pack://application:,,,/Resources/{choice.ResourceName()}");
         image.DecodePixelWidth = decodeWidth;
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.EndInit();

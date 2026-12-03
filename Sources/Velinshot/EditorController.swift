@@ -188,7 +188,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextFieldD
         documentTitle.textColor = .secondaryLabelColor;documentTitle.lineBreakMode = .byTruncatingMiddle
         documentTitle.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         let titleGroup = NSStackView(views:[title,documentTitle]);titleGroup.orientation = .vertical;titleGroup.alignment = .leading;titleGroup.spacing = 1
-        let icon = NSImageView(image:NSImage(named:NSImage.Name("AppIcon")) ?? Brand.symbol("viewfinder")!)
+        let icon = NSImageView(image:NSApp.applicationIconImage ?? Brand.symbol("viewfinder")!)
         icon.translatesAutoresizingMaskIntoConstraints = false;icon.widthAnchor.constraint(equalToConstant:27).isActive = true;icon.heightAnchor.constraint(equalToConstant:27).isActive = true
         let undo = StudioButton(symbol:"arrow.uturn.backward") { [weak self] in self?.undoEdit() };undo.toolTip = "Undo (⌘Z)";undoButton = undo
         let redo = StudioButton(symbol:"arrow.uturn.forward") { [weak self] in self?.redoEdit() };redo.toolTip = "Redo (⇧⌘Z)";redoButton = redo

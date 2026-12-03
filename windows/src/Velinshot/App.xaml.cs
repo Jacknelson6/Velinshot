@@ -71,8 +71,15 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    private AppIconChoice shownIcon = AppSettings.Shared.AppIcon;
+
     private void SettingsChanged()
     {
+        if (settings.AppIcon != shownIcon)
+        {
+            shownIcon = settings.AppIcon;
+            foreach (Window window in this.Windows) window.Icon = UI.AppIcon(shownIcon, 64);
+        }
         hotkeys.Refresh();
         welcome?.Refresh(hotkeys);
         settingsWindow?.Refresh();
