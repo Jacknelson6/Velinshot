@@ -28,7 +28,7 @@ No account, subscription, analytics, uploads or watermark. Screenshots stay on y
 
 ## Run it
 
-Download the [Windows Setup EXE](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.3/Velinshot-1.0.0-preview.3-win-x64-setup.exe). Requires Windows 10 version 2004 or later. Setup installs for your user under `%LOCALAPPDATA%\Programs\Velinshot`, with no .NET runtime installation or administrator request. Quit a running copy before installing; Setup will refuse to replace it while it is open.
+Download the [Windows Setup EXE](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.6/Velinshot-1.0.0-preview.6-win-x64-setup.exe). Requires Windows 10 version 2004 or later. Setup installs for your user under `%LOCALAPPDATA%\Programs\Velinshot`, with no .NET runtime installation or administrator request. Quit a running copy before installing; Setup will refuse to replace it while it is open.
 
 The preview has **no Authenticode code-signing certificate**. Windows may show a SmartScreen warning. The updater's Ed25519 signatures authenticate the update feed and installer; they do not establish Microsoft publisher trust or remove first-launch warnings.
 

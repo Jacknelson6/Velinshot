@@ -1,5 +1,9 @@
 # Validation
 
+## Preview 6
+
+Preview 6 adds the App icon setting: Dark (default), Light and Tinted, applied to Velinshot's windows, the taskbar and the notification-area icon. GitHub CI built it and passed the engine and interaction checks, including new checks for the icon choice round trip and each preset image. Not yet checked by hand on a real Windows PC: the icon switching live in the taskbar and notification area.
+
 ## Windows updater change
 
 The updater adds pinned NetSparkle 3.1.0 with strict Ed25519 checks for both the feed and installer, one opt-in preference in the existing settings file, standard per-user Inno Setup packaging, and clean-source build metadata. Missing production keys, public fixture keys, dirty source, unexpected architecture, unsupported Windows builds and fixture-enabled releases fail closed.

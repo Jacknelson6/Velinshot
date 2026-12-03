@@ -1,8 +1,8 @@
 # Packages a clean, provenance-bound Windows release. Signing keys never enter this script or CI.
 param(
     [ValidateSet("win-x64", "win-arm64")][string]$Runtime = "win-x64",
-    [ValidateRange(1, 65535)][int]$BuildNumber = 3,
-    [string]$DisplayVersion = "1.0.0-preview.3",
+    [ValidateRange(1, 65535)][int]$BuildNumber = 6,
+    [string]$DisplayVersion = "1.0.0-preview.6",
     [string]$UpdatePublicKey = "",
     [switch]$Fixture,
     [switch]$PortableOnly,
