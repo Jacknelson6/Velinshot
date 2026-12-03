@@ -4,7 +4,7 @@ This is a prerelease. Automated checks, native editing, live capture and cross-a
 
 ## Current preview
 
-The [current Mac preview](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.6) adds an App icon setting with Dark, Light and Tinted icons. The Mac download targets Apple Silicon and macOS 14 or later. [Build metadata](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.6/BUILD-INFO.json) records its exact source revision, executable hash, architecture and signing status. [Archive checksums](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.6/SHA256SUMS.txt) cover the Mac ZIP, disk image and metadata. The Windows download is also preview 6, with the same App icon setting and [Windows validation](../windows/docs/QA.md) recorded separately.
+The [current Mac preview](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.7) fixes a crash while resizing windows that show shortcut keycaps, and keeps the App icon setting from preview 6. The Mac download targets Apple Silicon and macOS 14 or later. [Build metadata](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.7/BUILD-INFO.json) records its exact source revision, executable hash, architecture and signing status. [Archive checksums](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.7/SHA256SUMS.txt) cover the Mac ZIP, disk image and metadata. The Windows download is also preview 6, with the same App icon setting and [Windows validation](../windows/docs/QA.md) recorded separately.
 
 The preview is ad-hoc signed without Developer ID or notarization. The development Mac currently has no valid Developer ID signing identity. Installation to Applications keeps the path stable but does not remove Gatekeeper's first-launch approval. Screen Recording consent is separate and belongs to the installed app's signature. See [installation](../README.md#download-and-open), [capture access](USAGE.md#capture-access) and the [trusted-signing workflow](../CONTRIBUTING.md#signing-and-notarization).
 
@@ -14,11 +14,15 @@ Regression coverage includes multi-display geometry, capture-session state, inac
 
 | Environment | Result |
 |---|---|
-| Local Apple Silicon, Swift 6.3.3, Command Line Tools | 171 core scenarios through the native assertion fallback, zero failures, 34 Python publication/security checks and 736 native integration checks passed |
+| Local Apple Silicon, Swift 6.3.3, Command Line Tools | 171 core scenarios through the native assertion fallback, zero failures, 34 Python publication/security checks and 740 native integration checks passed |
 | Native bundle | Optimized compilation, strict ad-hoc signature, stable identity, embedded Sparkle 2.10.1 and nested framework/helper linkage passed |
 | Installer, private temporary fixture | Running-app refusal, previous-app backup and restoration after a controlled final-verification failure passed |
 
 The added editor checks exercise common and secondary tools, all letter shortcuts, moved menu actions, text focus, real crop/reset and selected Blur strength, plus default/minimum-size layout and expanded-inspector access in light and dark appearances. Capture checks cover synthetic display geometry, hidden overlay first-mouse behavior and guarded session state. Physical capture and cross-app receipt remain separate checks below.
+
+## Preview 7 checks
+
+Preview 6 could crash while a window with a shortcut keycap was resized. On macOS 26, creating a new monospaced system font on every draw makes CoreText throw after about 50 to 100 creations; a standalone test reproduced it every run within 100 creations, and a shared font survived 400,000. The keycap and color-value fonts are now shared constants. A source guard in the gate rejects new per-draw monospaced fonts (it fails on the preview 6 code), and an in-app check redraws keycaps and color wells 1,600 times. That in-app check alone cannot prove the fix, because other long-lived fonts in the check process hide the bug.
 
 ## Preview 6 checks
 
