@@ -1,3 +1,4 @@
+using Velinshot.Core;
 using Forms = System.Windows.Forms;
 
 namespace Velinshot;
@@ -8,6 +9,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly App app;
     private readonly Forms.NotifyIcon icon;
     private readonly Forms.ToolStripMenuItem captureItem, quickItem, reopenItem;
+    private AppIconChoice shownIcon;
 
     public TrayIcon(App app)
     {
@@ -31,13 +33,13 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(new Forms.ToolStripMenuItem("Quit Velinshot", null, (_, _) => app.Quit()));
         menu.Opening += (_, _) => reopenItem.Enabled = app.CanReopen;
-        using var stream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Resources/Velinshot.ico"))!.Stream;
         icon = new Forms.NotifyIcon
         {
-            Icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize),
+            Icon = MakeIcon(app.Settings.AppIcon),
             ContextMenuStrip = menu,
             Visible = true
         };
+        shownIcon = app.Settings.AppIcon;
         icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) app.ShowWelcome(); };
         Refresh();
     }
@@ -48,6 +50,24 @@ internal sealed class TrayIcon : IDisposable
         captureItem.ShortcutKeyDisplayString = settings.CaptureShortcut.Display;
         quickItem.ShortcutKeyDisplayString = settings.QuickCopyShortcut.Display;
         icon.Text = $"Velinshot · {settings.CaptureShortcut.Display} to capture";
+        if (settings.AppIcon != shownIcon)
+        {
+            var previous = icon.Icon;
+            icon.Icon = MakeIcon(settings.AppIcon);
+            previous?.Dispose();
+            shownIcon = settings.AppIcon;
+        }
+    }
+
+    /// <summary>The chosen App icon at the notification area's small icon size.</summary>
+    private static System.Drawing.Icon MakeIcon(AppIconChoice choice)
+    {
+        using var stream = System.Windows.Application.GetResourceStream(new Uri($"pack://application:,,,/Resources/{choice.ResourceName()}"))!.Stream;
+        using var source = new System.Drawing.Bitmap(stream);
+        using var small = new System.Drawing.Bitmap(source, Forms.SystemInformation.SmallIconSize);
+        var handle = small.GetHicon();
+        try { using var borrowed = System.Drawing.Icon.FromHandle(handle); return (System.Drawing.Icon)borrowed.Clone(); }
+        finally { Native.DestroyIcon(handle); }
     }
 
     public void Notify(string title, string message) => icon.ShowBalloonTip(3000, title, message, Forms.ToolTipIcon.None);

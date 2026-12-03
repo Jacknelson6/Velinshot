@@ -85,6 +85,7 @@ internal sealed class SettingsWindow : StudioWindow
     private readonly TextBlock shortcutStatus = UI.Label("", 12, secondary: true);
     private readonly TextBlock saveFolder = UI.Label("", 12, secondary: true);
     private readonly TextBlock historyFolder = UI.Label("", 12, secondary: true);
+    private readonly List<RadioButton> iconTiles = [];
 
     public SettingsWindow(App app) : base("Velinshot Settings", 560, 720)
     {
@@ -127,6 +128,27 @@ internal sealed class SettingsWindow : StudioWindow
         captureNote.TextWrapping = TextWrapping.Wrap;
         captureNote.TextTrimming = TextTrimming.None;
         Add(captureNote, 8);
+
+        Add(Section("App icon"), 22);
+        var tiles = new WrapPanel();
+        AutomationProperties.SetName(tiles, "App icon");
+        foreach (var choice in Enum.GetValues<AppIconChoice>())
+        {
+            var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            content.Children.Add(new Image { Source = UI.AppIcon(choice, 128), Width = 64, Height = 64 });
+            content.Children.Add(new TextBlock { Text = choice.Title(), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
+            var tile = new RadioButton { Content = content, GroupName = "AppIcon", Tag = choice, IsChecked = settings.AppIcon == choice, Margin = new Thickness(0, 0, 10, 0) };
+            tile.SetResourceReference(StyleProperty, "Studio.IconTile");
+            AutomationProperties.SetName(tile, $"{choice.Title()} app icon");
+            tile.Checked += (_, _) => settings.AppIcon = choice;
+            iconTiles.Add(tile);
+            tiles.Children.Add(tile);
+        }
+        Add(tiles, 10);
+        var iconNote = UI.Label("Shows on Velinshot windows, the taskbar and the notification area. The Start menu and desktop shortcuts keep the Dark icon.", 12, secondary: true);
+        iconNote.TextWrapping = TextWrapping.Wrap;
+        iconNote.TextTrimming = TextTrimming.None;
+        Add(iconNote, 6);
 
         Add(Section("Workflow"), 22);
         Add(UI.Check("Close screenshot after copying", settings.CloseAfterCopy, v => settings.CloseAfterCopy = v));
@@ -187,6 +209,7 @@ internal sealed class SettingsWindow : StudioWindow
         shortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, errors.Length == 0 ? "StudioSecondaryText" : "StudioError");
         saveFolder.Text = settings.SaveDirectory;
         historyFolder.Text = settings.HistoryDirectory;
+        foreach (var tile in iconTiles) tile.IsChecked = (AppIconChoice)tile.Tag == settings.AppIcon;
     }
 
     private static FrameworkElement Section(string title) => UI.Label(title, 15, FontWeights.SemiBold);

@@ -20,6 +20,7 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
     /// A key chosen for an action that another action already uses, waiting for Swap or Cancel.
     private(set) var pendingSwap:(key:EditorKey,action:EditorAction)?
     private var loginButton: NSButton!
+    private var iconTiles:[AppIconTile] = []
     var onClose: (() -> Void)?
     var onRefresh: (() -> Void)?
     init(shortcuts:GlobalShortcuts,updater:UpdaterController? = nil,preferences:AppSettings = .shared) {
@@ -43,6 +44,7 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
         errorLabel.isHidden = errorLabel.stringValue.isEmpty
         captureRecorder?.shortcut = preferences.captureShortcut;copyRecorder?.shortcut = preferences.quickCopyShortcut
         refreshEditorRows()
+        for tile in iconTiles { tile.selected = tile.choice == preferences.appIcon }
         permissionLabel.stringValue = CGPreflightScreenCaptureAccess() ? "Screen capture access is enabled." : "This app copy needs capture access. If the macOS switch is already on, remove its entry and add this copy again."
         loginButton?.state = SMAppService.mainApp.status == .enabled ? .on : .off
         refreshUpdates()
@@ -102,6 +104,14 @@ final class SettingsController: NSWindowController,NSTextFieldDelegate {
         }
         add(NSStackView(views:[permission,openSettings]))
         add(ActionButton(title:"Show This App in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) })
+        add(section("App icon"))
+        iconTiles = AppIconChoice.allCases.map { choice in
+            AppIconTile(choice:choice) { [weak self] in self?.preferences.appIcon = choice;self?.refresh() }
+        }
+        for tile in iconTiles { tile.selected = tile.choice == preferences.appIcon }
+        let tiles = NSStackView(views:iconTiles);tiles.spacing = 10;tiles.identifier = .init("settings.app-icon")
+        tiles.setAccessibilityRole(.radioGroup);tiles.setAccessibilityLabel("App icon");add(tiles)
+        add(Self.note("Shows in the Dock, the app switcher and Velinshot windows, and on the Dock icon while Velinshot is closed. Finder keeps the Dark icon.",lines:3))
         add(section("Workflow"))
         add(check("Close screenshot after copying",value:preferences.closeAfterCopy){preferences.closeAfterCopy = $0})
         add(check("Hide Velinshot windows while capturing",value:preferences.hideDuringCapture){preferences.hideDuringCapture = $0})
@@ -287,6 +297,36 @@ final class WrappingLabel: NSTextField {
     override func layout() {
         super.layout()
         if abs(preferredMaxLayoutWidth-bounds.width) > 0.5 { preferredMaxLayoutWidth = bounds.width;invalidateIntrinsicContentSize() }
+    }
+}
+
+/// One App icon preset in Settings: the icon over its name, ringed in the accent color when chosen.
+final class AppIconTile: NSButton {
+    let choice:AppIconChoice
+    private let onChoose:()->Void
+    var selected = false { didSet { needsDisplay = true;setAccessibilityValue(selected);state = selected ? .on : .off } }
+    init(choice:AppIconChoice,onChoose:@escaping()->Void) {
+        self.choice = choice;self.onChoose = onChoose
+        super.init(frame:.zero)
+        isBordered = false;setButtonType(.toggle)
+        let name = NSAttributedString(string:choice.title,attributes:[.font:NSFont.systemFont(ofSize:11),.foregroundColor:NSColor.labelColor])
+        attributedTitle = name;attributedAlternateTitle = name
+        image = choice.image();image?.size = NSSize(width:64,height:64);imagePosition = .imageAbove;imageScaling = .scaleProportionallyDown
+        target = self;action = #selector(choose)
+        identifier = .init("settings.app-icon.\(choice.rawValue)")
+        setAccessibilityRole(.radioButton);setAccessibilityLabel("\(choice.title) app icon")
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant:92),heightAnchor.constraint(equalToConstant:96)])
+    }
+    required init?(coder:NSCoder) { fatalError("init(coder:) is unavailable") }
+    @objc private func choose() { onChoose() }
+    override func draw(_ dirtyRect:NSRect) {
+        let shape = NSBezierPath(roundedRect:bounds.insetBy(dx:1.5,dy:1.5),xRadius:12,yRadius:12)
+        if selected {
+            NSColor.controlAccentColor.withAlphaComponent(0.14).setFill();shape.fill()
+            NSColor.controlAccentColor.setStroke();shape.lineWidth = 2;shape.stroke()
+        }
+        super.draw(dirtyRect)
     }
 }
 

@@ -40,6 +40,15 @@ if assets.exists() or 'CFBundleIconName' in info:
     missing = {'NSAppearanceNameAqua', 'NSAppearanceNameDarkAqua', 'ISAppearanceTintable'} - appearances
     require(not missing, f'Assets.car AppIcon lacks appearance stacks: {sorted(missing)}')
     icon_variants = 'Assets.car light, dark and tintable AppIcon plus AppIcon.icns'
+for preset in ('Dark', 'Light', 'Tinted'):
+    image = bundle / f'Contents/Resources/AppIcon-{preset}.png'
+    require(image.is_file() and image.stat().st_size > 1000, f'App icon preset is missing: {image.name}')
+require(info.get('NSDockTilePlugIn') == 'VelinshotDock.docktileplugin', 'NSDockTilePlugIn must name the Dock tile plug-in.')
+dock_plugin = bundle / 'Contents/PlugIns/VelinshotDock.docktileplugin'
+dock_info = plistlib.loads((dock_plugin / 'Contents/Info.plist').read_bytes())
+require(dock_info.get('NSPrincipalClass') == 'VelinshotDockTilePlugIn', 'The Dock tile plug-in names the wrong principal class.')
+linkage(dock_plugin / 'Contents/MacOS' / dock_info['CFBundleExecutable'], bundle)
+subprocess.run(['codesign', '--verify', '--strict', str(dock_plugin)], check=True, capture_output=True)
 subprocess.run(['codesign', '--verify', '--deep', '--strict', str(bundle)], check=True, capture_output=True)
 signature = subprocess.run(['codesign', '--display', '--verbose=4', str(bundle)],
                            check=True, capture_output=True, text=True).stderr

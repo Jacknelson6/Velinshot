@@ -90,6 +90,10 @@ Drag export advertises a promised PNG file and PNG pasteboard data. **More → S
 | ⌘1 · ⌘2 · ⌘3 | Frame · Backdrop · Output |
 | ⇧⌘T | Reopen the last closed screenshot |
 
+## App icon
+
+Choose **Dark**, **Light** or **Tinted** under **Settings → App icon**. Dark is the default. The choice shows at once in the Dock, the app switcher and Velinshot's windows, and stays on a pinned Dock icon while Velinshot is closed. Finder and Launchpad keep the Dark icon, because changing those would mean modifying the signed app.
+
 ## Capture access
 
 If capture fails, only shows the desktop, or Settings still says **This app copy needs capture access**, first complete the [Screen Recording steps](#3-allow-screen-recording).

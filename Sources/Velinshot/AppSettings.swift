@@ -33,6 +33,24 @@ struct AppShortcut: Codable, Equatable {
     }
 }
 
+/// The App icon preset: the Dock, app switcher and Velinshot's own windows show it.
+/// Dark is the default and the icon bundled for Finder; images come from Resources/Icons.
+enum AppIconChoice: String, CaseIterable {
+    case dark, light, tinted
+    static let `default` = AppIconChoice.dark
+    /// Posted across processes so the Dock plugin redraws the pinned icon while Velinshot is closed.
+    static let distributedChange = Notification.Name("com.jacknelson.velinshot.appIconChanged")
+    var title: String { rawValue.capitalized }
+    var resourceName: String { "AppIcon-\(title)" }
+    func image(in bundle: Bundle = .main) -> NSImage? {
+        bundle.url(forResource: resourceName, withExtension: "png").flatMap(NSImage.init(contentsOf:))
+    }
+    /// Shows this icon in the Dock and app switcher while Velinshot runs.
+    func apply(in bundle: Bundle = .main) {
+        NSApp.applicationIconImage = image(in: bundle)
+    }
+}
+
 final class AppSettings {
     static let shared = AppSettings()
     static let changed = Notification.Name("VelinshotSettingsChanged")
@@ -65,6 +83,13 @@ final class AppSettings {
     var historyEnabled: Bool { get { bool("historyEnabled", default: false) } set { set(newValue, "historyEnabled") } }
     var jpegByDefault: Bool { get { bool("jpegByDefault", default: false) } set { set(newValue, "jpegByDefault") } }
     var showHomeAtLaunch: Bool { get { bool("showHomeAtLaunch", default: true) } set { set(newValue, "showHomeAtLaunch") } }
+    var appIcon: AppIconChoice {
+        get { defaults.string(forKey: "appIcon").flatMap(AppIconChoice.init(rawValue:)) ?? .default }
+        set {
+            set(newValue == .default ? nil : newValue.rawValue, "appIcon")
+            DistributedNotificationCenter.default().postNotificationName(AppIconChoice.distributedChange, object: nil, userInfo: nil, deliverImmediately: true)
+        }
+    }
     var filename: String { get { defaults.string(forKey: "filename") ?? "Screenshot" } set { set(newValue, "filename") } }
     var directory: URL {
         get { directoryURL("saveDirectory",fallback:FileManager.default.urls(for:.desktopDirectory,in:.userDomainMask)[0]) }

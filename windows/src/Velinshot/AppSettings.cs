@@ -99,6 +99,7 @@ internal sealed class AppSettings
         public string? SaveDirectory { get; set; }
         public string? HistoryDirectory { get; set; }
         public bool AutoInsetFill { get; set; } = true;
+        public string? AppIcon { get; set; }
         public Shortcut CaptureShortcut { get; set; } = Shortcut.Capture;
         public Shortcut QuickCopyShortcut { get; set; } = Shortcut.QuickCopy;
         public CanvasStyle? CanvasStyle { get; set; }
@@ -150,6 +151,8 @@ internal sealed class AppSettings
     internal DateTime LastUpdateCheckUtc { get => data.LastUpdateCheckUtc; set { data.LastUpdateCheckUtc = value; Save(notify: false); } }
     internal string? SkippedUpdateVersion { get => data.SkippedUpdateVersion; set { data.SkippedUpdateVersion = value; Save(notify: false); } }
     public string Filename { get => data.Filename; set { data.Filename = value; Save(); } }
+    /// <summary>The App icon shown on windows, the taskbar and the notification area.</summary>
+    public AppIconChoice AppIcon { get => AppIcons.Parse(data.AppIcon); set { data.AppIcon = AppIcons.Store(value); Save(); } }
     public Shortcut CaptureShortcut { get => data.CaptureShortcut; set { data.CaptureShortcut = value; Save(); } }
     public Shortcut QuickCopyShortcut { get => data.QuickCopyShortcut; set { data.QuickCopyShortcut = value; Save(); } }
 
