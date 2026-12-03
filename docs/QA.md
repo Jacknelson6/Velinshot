@@ -4,7 +4,7 @@ This is a prerelease. Automated checks, native editing, live capture and cross-a
 
 ## Current preview
 
-The [current Mac preview](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.5) adds Home, custom shortcuts, sharper output, full Balance and lower idle memory. The Mac download targets Apple Silicon and macOS 14 or later. [Build metadata](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.5/BUILD-INFO.json) records its exact source revision, executable hash, architecture and signing status. [Archive checksums](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.5/SHA256SUMS.txt) cover the Mac ZIP, disk image and metadata. The Windows download remains [preview 3](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.3), with [Windows validation](../windows/docs/QA.md) recorded separately.
+The [current Mac preview](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.6) adds an App icon setting with Dark, Light and Tinted icons. The Mac download targets Apple Silicon and macOS 14 or later. [Build metadata](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.6/BUILD-INFO.json) records its exact source revision, executable hash, architecture and signing status. [Archive checksums](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.6/SHA256SUMS.txt) cover the Mac ZIP, disk image and metadata. The Windows download remains [preview 3](https://github.com/Jacknelson6/Velinshot/releases/tag/v1.0.0-preview.3), with [Windows validation](../windows/docs/QA.md) recorded separately.
 
 The preview is ad-hoc signed without Developer ID or notarization. The development Mac currently has no valid Developer ID signing identity. Installation to Applications keeps the path stable but does not remove Gatekeeper's first-launch approval. Screen Recording consent is separate and belongs to the installed app's signature. See [installation](../README.md#download-and-open), [capture access](USAGE.md#capture-access) and the [trusted-signing workflow](../CONTRIBUTING.md#signing-and-notarization).
 
@@ -14,11 +14,17 @@ Regression coverage includes multi-display geometry, capture-session state, inac
 
 | Environment | Result |
 |---|---|
-| Local Apple Silicon, Swift 6.3.3, Command Line Tools | 171 core scenarios through the native assertion fallback, zero failures, 34 Python publication/security checks and 722 native integration checks passed |
+| Local Apple Silicon, Swift 6.3.3, Command Line Tools | 171 core scenarios through the native assertion fallback, zero failures, 34 Python publication/security checks and 736 native integration checks passed |
 | Native bundle | Optimized compilation, strict ad-hoc signature, stable identity, embedded Sparkle 2.10.1 and nested framework/helper linkage passed |
 | Installer, private temporary fixture | Running-app refusal, previous-app backup and restoration after a controlled final-verification failure passed |
 
 The added editor checks exercise common and secondary tools, all letter shortcuts, moved menu actions, text focus, real crop/reset and selected Blur strength, plus default/minimum-size layout and expanded-inspector access in light and dark appearances. Capture checks cover synthetic display geometry, hidden overlay first-mouse behavior and guarded session state. Physical capture and cross-app receipt remain separate checks below.
+
+## Preview 6 checks
+
+In-app checks cover the App icon section: Dark as the default, each preset's own plate, tile order and selection, the saved choice, the running icon following it, and the Dock tile plug-in drawing the choice from isolated preferences. Bundle verification covers the three icon images and the signed Dock tile plug-in. GitHub CI passed the native gate and the Windows build, including two new App icon checks.
+
+Not yet checked by hand: the pinned Dock icon while Velinshot is closed, and the Windows taskbar and tray icons on a real Windows machine.
 
 ## Preview 5 checks
 
