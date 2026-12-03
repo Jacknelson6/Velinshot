@@ -7,6 +7,15 @@ enum StudioMetrics {
     static let toolbarSymbol:CGFloat = 18
 }
 
+/// Monospaced system fonts drawn in `draw(_:)` are created once and kept. On macOS 26, creating a new
+/// monospaced system font on every draw, with no long-lived copy, makes CoreText throw after about
+/// 50 to 100 creations, which crashed Velinshot while a window with a keycap resized.
+enum StudioFonts {
+    static let keycap = NSFont.monospacedSystemFont(ofSize:10,weight:.medium)
+    static let colorValue = NSFont.monospacedSystemFont(ofSize:11,weight:.medium)
+    static let prominentColorValue = NSFont.monospacedSystemFont(ofSize:12,weight:.medium)
+}
+
 /// Static native surfaces redraw only when their appearance or content changes.
 enum StudioPalette {
     static let surface = NSColor(name:"Studio surface") { appearance in
@@ -64,7 +73,7 @@ class StudioButton:NSButton {
     /// The keycap grows with longer shortcuts such as ⌃⌥⇧⌘F19; a single key keeps the 20pt cap.
     private var keycapWidth:CGFloat {
         guard let shortcut else { return 0 }
-        return max(20,ceil((shortcut as NSString).size(withAttributes:[.font:NSFont.monospacedSystemFont(ofSize:10,weight:.medium)]).width)+10)
+        return max(20,ceil((shortcut as NSString).size(withAttributes:[.font:StudioFonts.keycap]).width)+10)
     }
     override var alignmentRectInsets:NSEdgeInsets { NSEdgeInsets(top:0,left:0,bottom:0,right:0) }
     @objc private func invoke() { actionHandler?() }
@@ -111,7 +120,7 @@ class StudioButton:NSButton {
             let rect = CGRect(x:x+textWidth+9,y:bounds.midY-9,width:keycapWidth,height:18)
             foreground.withAlphaComponent(kind == .primary ? 0.15 : 0.065).setFill()
             NSBezierPath(roundedRect:rect,xRadius:4,yRadius:4).fill()
-            let keyFont = NSFont.monospacedSystemFont(ofSize:10,weight:.medium)
+            let keyFont = StudioFonts.keycap
             let width = (shortcut as NSString).size(withAttributes:[.font:keyFont]).width
             (shortcut as NSString).draw(at:CGPoint(x:rect.midX-width/2,y:rect.midY-6.5),withAttributes:[.font:keyFont,.foregroundColor:foreground.withAlphaComponent(alpha*0.85)])
         }
@@ -170,7 +179,7 @@ final class StudioColorWell:NSColorWell {
         let rgb = color.usingColorSpace(.sRGB)
         func channel(_ value:CGFloat) -> Int { value.isFinite ? Int((min(1,max(0,value))*255).rounded()) : 0 }
         let hex = rgb.map { String(format:"#%02X%02X%02X",channel($0.redComponent),channel($0.greenComponent),channel($0.blueComponent)) } ?? "Color"
-        (hex as NSString).draw(at:CGPoint(x:sample.maxX+7,y:bounds.midY-7),withAttributes:[.font:NSFont.monospacedSystemFont(ofSize:prominentSample ? 12 : 11,weight:.medium),.foregroundColor:prominentSample ? NSColor.labelColor : NSColor.secondaryLabelColor])
+        (hex as NSString).draw(at:CGPoint(x:sample.maxX+7,y:bounds.midY-7),withAttributes:[.font:prominentSample ? StudioFonts.prominentColorValue : StudioFonts.colorValue,.foregroundColor:prominentSample ? NSColor.labelColor : NSColor.secondaryLabelColor])
         Brand.symbol("chevron.down",size:8)?.withSymbolConfiguration(.init(paletteColors:[.secondaryLabelColor]))?.draw(in:CGRect(x:bounds.maxX-12,y:bounds.midY-3,width:7,height:6),from:.zero,operation:.sourceOver,fraction:0.7,respectFlipped:true,hints:nil)
     }
 }

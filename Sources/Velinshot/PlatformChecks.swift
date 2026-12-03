@@ -212,6 +212,7 @@ enum PlatformChecks {
         count += try SizeStepChecks.run(directory:directory)
         count += try ShortcutSettingsChecks.run(directory:directory)
         count += try AppIconChecks.run(directory:directory)
+        count += try KeycapFontChecks.run(directory:directory)
         count += try SharperOutputChecks.run(directory:directory)
         count += try HomeChecks.run(directory:directory)
         count += try MemoryChecks.run(directory:directory)

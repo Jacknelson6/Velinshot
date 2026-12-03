@@ -1,15 +1,40 @@
+<div align="center">
+
+<img src="Resources/Icons/AppIcon-Dark.png" width="112" alt="Velinshot app icon">
+
 # Velinshot
 
-Free, native screenshot editing for Mac and Windows. Capture, frame, annotate and copy.
-No account, analytics or watermark. Screenshots stay on your device unless you share them.
+**Free, native screenshot editing for Mac and Windows.**<br>
+Capture, frame, annotate and copy in a few keystrokes.
 
-## Download and open
+No account · No analytics · No watermark · Screenshots stay on your device
 
-| **[Download for Mac](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.6/Velinshot-preview-arm64.dmg)** | **[Download for Windows](https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.6/Velinshot-1.0.0-preview.6-win-x64-setup.exe)** |
+<br>
+
+<a href="https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.7/Velinshot-preview-arm64.dmg"><img src="https://img.shields.io/badge/Download_for_Mac-Apple_Silicon_·_macOS_14+-6A54D8?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac"></a>
+&nbsp;
+<a href="https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.6/Velinshot-1.0.0-preview.6-win-x64-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-x64_·_Windows_10_or_11-17131F?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+
+<br><br>
+
+<img src="docs/images/editor.png" width="820" alt="The Velinshot editor framing a screenshot">
+
+</div>
+
+## What it does
+
+| | |
 |---|---|
-| Apple Silicon · macOS 14+ | x64 · Windows 10 (2004+) or 11 |
+| **Capture** | Area, window or full display from a global shortcut you choose. Capture and copy in one step. |
+| **Frame** | Padding, inset, rounded corners and shadow, with **Balance** evening out the margins for you. |
+| **Annotate** | Arrows, boxes, text, highlights, numbered steps, blur and redaction. |
+| **Backgrounds** | Your desktop, colors, gradients or your own images, plus social sizes and exact output sizes. |
+| **Share** | Copy, save, drag into any app or use the system Share sheet. Text in screenshots is selectable. |
+| **Make it yours** | Custom shortcuts, saved style presets and a Dark, Light or Tinted app icon. |
 
-### Mac setup
+[Every feature](docs/FEATURES.md)
+
+## Install on Mac
 
 1. Open the download, drag **Velinshot.app** into **Applications**, then open that installed copy.
 2. If macOS blocks it, go to **System Settings → Privacy & Security → Security → Open Anyway**, then confirm **Open**. This free preview is not Apple-notarized.
@@ -17,10 +42,12 @@ No account, analytics or watermark. Screenshots stay on your device unless you s
 
 Opening the app and allowing screen capture are separate approvals. [Full Mac setup](docs/USAGE.md#install-and-open) · [Only seeing the desktop, or permission already on?](docs/USAGE.md#capture-access)
 
-The Windows preview is unsigned and may show SmartScreen. [Windows opening help](windows/README.md#run-it).
+Already installed? Choose **Velinshot → Check for Updates**.
 
-![The macOS editor with a synthetic screenshot](docs/images/editor.png)
+## Install on Windows
 
-[Mac guide](docs/USAGE.md) · [Windows guide](windows/docs/USAGE.md) · [Mac updates](docs/UPDATES.md)
+Run the Setup EXE. It installs for your user only, with no administrator prompt and no .NET install. The preview is unsigned, so Windows may show SmartScreen. [Windows opening help](windows/README.md#run-it)
 
-[Build from source](docs/USAGE.md#build-from-source) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+## More
+
+[Mac guide](docs/USAGE.md) · [Windows guide](windows/docs/USAGE.md) · [Mac updates](docs/UPDATES.md) · [Build from source](docs/USAGE.md#build-from-source) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
