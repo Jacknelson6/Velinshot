@@ -7,6 +7,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Velinshot</title>
         <item>
             <title>1.0.0</title>
+            <pubDate>Wed, 02 Dec 2026 20:05:02 -0600</pubDate>
+            <sparkle:version>7</sparkle:version>
+            <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/Jacknelson6/Velinshot/releases/download/v1.0.0-preview.7/Velinshot-7-arm64.zip" length="2525203" type="application/octet-stream" sparkle:edSignature="gAjR46yGJZ3Cq/7nF8EbSqrvLGUPZodHiiDxoej0XId0RscgXcasUj10KMEESHj0mVQozwSbNb4zZuuvnIVsCg=="/>
+        </item>
+        <item>
+            <title>1.0.0</title>
             <pubDate>Wed, 02 Dec 2026 19:32:21 -0600</pubDate>
             <sparkle:version>6</sparkle:version>
             <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
@@ -44,6 +53,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: H9cdLn75iciJpwmzuxL4RznjNoKVr5mXQJnDC05Rh5QiBYr/MQnMwSI7BssJdU5fkMERPp0RyaM+g9TDgmiMCw==
-length: 3221
+edSignature: pv1Zde0vL8hPMMhHDaIDFKyRIl0YeAT1EL669gzsSs/t94TzLdZhAh5LqQh0na/qnP2RHD8UgRvgNUJppH7LBw==
+length: 3918
 -->
